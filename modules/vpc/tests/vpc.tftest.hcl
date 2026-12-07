@@ -25,9 +25,9 @@ run "creates_default_vpc_topology" {
   assert {
     condition = alltrue([
       for subnet in aws_subnet.public :
-      subnet.map_public_ip_on_launch
+      !subnet.map_public_ip_on_launch
     ])
-    error_message = "All public subnets should enable public IP assignment."
+    error_message = "Public subnets should not assign public IPs automatically."
   }
 
   assert {
@@ -75,5 +75,82 @@ run "supports_custom_three_az_topology" {
   assert {
     condition     = aws_subnet.private[2].availability_zone == "us-east-1c"
     error_message = "The third private subnet should be created in us-east-1c."
+  }
+}
+
+run "creates_single_nat_gateway_by_default" {
+  command = apply
+
+  assert {
+    condition     = length(aws_nat_gateway.main) == 1 && length(aws_route.private_nat) == 1
+    error_message = "The default topology should create one NAT gateway and one private default route."
+  }
+
+  assert {
+    condition     = aws_route.private_nat[0].destination_cidr_block == "0.0.0.0/0"
+    error_message = "Private subnets should have a default route through the NAT gateway."
+  }
+}
+
+run "creates_one_nat_gateway_per_az" {
+  command = apply
+
+  variables {
+    single_nat_gateway = false
+  }
+
+  assert {
+    condition     = length(aws_nat_gateway.main) == 2 && length(aws_route_table.private) == 2
+    error_message = "Each availability zone should get its own NAT gateway and route table."
+  }
+
+  assert {
+    condition = alltrue([
+      for i, association in aws_route_table_association.private :
+      association.route_table_id == aws_route_table.private[i].id
+    ])
+    error_message = "Each private subnet should use the route table of its own availability zone."
+  }
+}
+
+run "allows_disabling_nat_gateway" {
+  command = plan
+
+  variables {
+    enable_nat_gateway = false
+  }
+
+  assert {
+    condition     = length(aws_nat_gateway.main) == 0 && length(aws_eip.nat) == 0 && length(aws_route.private_nat) == 0
+    error_message = "Disabling NAT should create no NAT gateway, EIP or default route."
+  }
+}
+
+run "wraps_availability_zones_when_there_are_more_subnets" {
+  command = plan
+
+  variables {
+    private_subnets = ["10.0.10.0/24", "10.0.20.0/24", "10.0.30.0/24"]
+  }
+
+  assert {
+    condition     = aws_subnet.private[2].availability_zone == "us-east-1a"
+    error_message = "Extra subnets should be distributed round-robin across availability zones."
+  }
+}
+
+run "tags_subnets_with_the_cluster_name" {
+  command = plan
+
+  variables {
+    cluster_name = "custom-cluster"
+  }
+
+  assert {
+    condition = (
+      aws_subnet.private[0].tags["kubernetes.io/cluster/custom-cluster"] == "shared" &&
+      aws_subnet.public[0].tags["kubernetes.io/cluster/custom-cluster"] == "shared"
+    )
+    error_message = "Subnet tags should use the configured cluster name."
   }
 }

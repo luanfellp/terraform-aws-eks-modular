@@ -3,8 +3,8 @@ variable "cluster_name" {
   description = "Nome do cluster EKS"
 
   validation {
-    condition     = length(trimspace(var.cluster_name)) > 0 && length(var.cluster_name) <= 100
-    error_message = "cluster_name deve conter entre 1 e 100 caracteres."
+    condition     = can(regex("^[0-9A-Za-z][0-9A-Za-z_-]{0,44}$", var.cluster_name))
+    error_message = "cluster_name deve ter de 1 a 45 caracteres (letras, números, - ou _) e começar com letra ou número. O limite vem dos nomes das roles IAM (máximo de 64)."
   }
 }
 
