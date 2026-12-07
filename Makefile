@@ -1,6 +1,7 @@
 ENV_DIR ?= environments/local
 
 MINISTACK_NAME ?= ministack
+MINISTACK_IMAGE ?= ministackorg/ministack:1.5.47-full
 AWS_REGION ?= us-east-1
 CLUSTER_NAME ?= local-k8s
 
@@ -26,10 +27,10 @@ up:
 		fi; \
 	else \
 		docker run -d \
-			-p 4566:4566 \
+			-p 127.0.0.1:4566:4566 \
 			-v /var/run/docker.sock:/var/run/docker.sock \
 			--name $(MINISTACK_NAME) \
-			ministackorg/ministack:full; \
+			$(MINISTACK_IMAGE); \
 	fi
 
 down:
