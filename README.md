@@ -23,6 +23,7 @@ flowchart TB
 
     subgraph VPC["VPC 10.0.0.0/16"]
         IGW["Internet Gateway"]
+        NAT["NAT Gateway"]
 
         subgraph Public["Public Subnets"]
             PUB1["10.0.1.0/24<br/>us-east-1a"]
@@ -44,6 +45,8 @@ flowchart TB
 
     PRIV1 --> NODES
     PRIV2 --> NODES
+    NODES -->|saída| NAT
+    NAT --> IGW
     EKS --> NODES
 ```
 
@@ -54,13 +57,15 @@ O ambiente atual possui:
 - duas subnets públicas
 - duas subnets privadas
 - Internet Gateway e rota pública
+- NAT Gateway e rota de saída das subnets privadas
 - cluster EKS
 - Managed Node Group
 - roles e policies IAM necessárias ao cluster e aos workers
 
-As subnets privadas atualmente não possuem NAT Gateway.
+As subnets privadas saem para a internet por um único NAT Gateway, que gera custo por hora e por tráfego na AWS real.
 
-Para um ambiente AWS real, a estratégia de egress deve ser definida de acordo com os requisitos da aplicação, por exemplo com NAT Gateway ou VPC Endpoints.
+- `single_nat_gateway = false` cria um NAT Gateway por Availability Zone (mais resiliente, mais caro).
+- `enable_nat_gateway = false` remove o NAT. Nesse caso, os nodes só entram no cluster se você fornecer outra saída, como VPC Endpoints, que o módulo não cria.
 
 ---
 
@@ -203,11 +208,15 @@ Nenhuma credencial AWS real é necessária para esse laboratório.
 make up
 ```
 
-O MiniStack fica disponível em:
+O MiniStack fica disponível apenas na própria máquina, em:
 
 ```text
 http://localhost:4566
 ```
+
+A versão da imagem é fixada em `MINISTACK_IMAGE`, no `Makefile`. Se já existir um container `ministack` criado antes, execute `make down` para recriá-lo.
+
+> O container monta o `/var/run/docker.sock`, necessário para criar o cluster K3s. Isso equivale a acesso root à máquina: use apenas em ambiente de laboratório.
 
 Para verificar:
 
@@ -559,10 +568,13 @@ O módulo VPC possui testes para:
 - criação de duas subnets públicas
 - criação de duas subnets privadas
 - distribuição das subnets entre Availability Zones
-- atribuição de IP público nas subnets públicas
+- ausência de IP público automático nas subnets públicas
 - topologia customizada com três Availability Zones
 - topologia customizada com três subnets públicas
 - topologia customizada com três subnets privadas
+- NAT Gateway único por padrão, um por AZ ou desativado
+- mais subnets do que Availability Zones
+- tags das subnets com o nome do cluster
 
 Resultado atual:
 
@@ -570,9 +582,14 @@ Resultado atual:
 tests/vpc.tftest.hcl... in progress
   run "creates_default_vpc_topology"... pass
   run "supports_custom_three_az_topology"... pass
+  run "creates_single_nat_gateway_by_default"... pass
+  run "creates_one_nat_gateway_per_az"... pass
+  run "allows_disabling_nat_gateway"... pass
+  run "wraps_availability_zones_when_there_are_more_subnets"... pass
+  run "tags_subnets_with_the_cluster_name"... pass
 tests/vpc.tftest.hcl... pass
 
-Success! 2 passed, 0 failed.
+Success! 7 passed, 0 failed.
 ```
 
 ### Testes do módulo EKS
@@ -590,6 +607,8 @@ O módulo EKS possui testes para:
 - policy `AmazonEKSWorkerNodePolicy`
 - policy `AmazonEKS_CNI_Policy`
 - policy `AmazonEC2ContainerRegistryReadOnly`
+- endpoint público restrito e rejeição de acesso irrestrito
+- rejeição de escala inválida e de nome de cluster longo demais
 
 Resultado atual:
 
@@ -597,19 +616,23 @@ Resultado atual:
 tests/eks.tftest.hcl... in progress
   run "creates_default_eks_topology"... pass
   run "supports_custom_node_group_configuration"... pass
+  run "supports_restricted_public_endpoint"... pass
+  run "rejects_unrestricted_public_endpoint"... pass
+  run "rejects_invalid_node_group_scaling"... pass
   run "attaches_required_managed_policies"... pass
+  run "rejects_cluster_name_too_long_for_iam_roles"... pass
 tests/eks.tftest.hcl... pass
 
-Success! 3 passed, 0 failed.
+Success! 7 passed, 0 failed.
 ```
 
 ### Resultado consolidado
 
 ```text
-VPC: 2 passed
-EKS: 3 passed
+VPC: 7 passed
+EKS: 7 passed
 
-Total: 5 passed, 0 failed
+Total: 14 passed, 0 failed
 ```
 
 Essa camada de testes permite evoluir os módulos gradualmente e validar alterações de infraestrutura antes de qualquer provisionamento real.
@@ -662,9 +685,7 @@ make test-unit
 
 O mesmo comando é utilizado localmente e na pipeline, reduzindo diferenças entre a validação executada pelo desenvolvedor e a validação executada no CI.
 
-O Trivy atualmente funciona como análise informativa e não bloqueia a pipeline em caso de findings.
-
-O objetivo futuro é tratar os findings arquiteturais existentes e posteriormente transformar findings de maior severidade em security gates do CI.
+O Trivy bloqueia a pipeline quando encontra findings `HIGH` ou `CRITICAL`. As exceções aceitas ficam em `.trivyignore`, cada uma com sua justificativa.
 
 ---
 
@@ -683,7 +704,8 @@ cria:
 - public subnets
 - private subnets
 - public route table
-- private route table
+- private route tables
+- NAT Gateway e Elastic IP
 - route table associations
 - tags Kubernetes para descoberta de subnets
 
@@ -694,6 +716,7 @@ module "vpc" {
   source = "../../modules/vpc"
 
   environment        = "local"
+  cluster_name       = "local-k8s"
   cidr_block         = "10.0.0.0/16"
   availability_zones = ["us-east-1a", "us-east-1b"]
 
@@ -770,9 +793,9 @@ O ambiente foi validado com:
 Terraform configuration valid
 
 Terraform native tests:
-  VPC: 2/2 passed
-  EKS: 3/3 passed
-  Total: 5 passed, 0 failed
+  VPC: 7/7 passed
+  EKS: 7/7 passed
+  Total: 14 passed, 0 failed
 
 Infrastructure refresh:
   0 added
@@ -816,18 +839,12 @@ O projeto utiliza Trivy para análise estática de segurança da infraestrutura 
 trivy config .
 ```
 
-Atualmente existem findings conhecidos relacionados principalmente à arquitetura de produção, incluindo:
+A única exceção `HIGH` registrada em `.trivyignore` é a criptografia de secrets do EKS com chave KMS própria.
 
-- EKS control plane logging
-- configuração de acesso público ao endpoint EKS
-- configuração de encryption do cluster
+Continuam abertos findings de severidade menor, que não bloqueiam o CI:
+
 - VPC Flow Logs
-- atribuição automática de IP público em public subnets
 - políticas adicionais de segurança do workload Kubernetes
-
-Esses findings são tratados como itens de evolução arquitetural e não são ocultados da pipeline.
-
-O objetivo é reduzir progressivamente os findings conforme os módulos recebem controles adicionais de produção.
 
 ---
 
@@ -841,7 +858,7 @@ Antes de utilizar uma implementação equivalente em produção, considere pelo 
 
 - backend remoto para Terraform state
 - state locking
-- estratégia de NAT Gateway ou VPC Endpoints
+- NAT Gateway por AZ e VPC Endpoints
 - VPC Flow Logs
 - controle de acesso ao endpoint EKS
 - EKS control plane logging

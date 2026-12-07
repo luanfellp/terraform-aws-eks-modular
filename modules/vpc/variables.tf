@@ -26,3 +26,21 @@ variable "private_subnets" {
   description = "Lista de CIDRs para as subnets privadas"
   default     = ["10.0.10.0/24", "10.0.20.0/24"]
 }
+
+variable "cluster_name" {
+  type        = string
+  description = "Nome do cluster EKS usado nas tags das subnets. Quando null, usa <environment>-k8s."
+  default     = null
+}
+
+variable "enable_nat_gateway" {
+  type        = bool
+  description = "Cria NAT Gateway para a saída das subnets privadas. Gera custo na AWS."
+  default     = true
+}
+
+variable "single_nat_gateway" {
+  type        = bool
+  description = "Usa um único NAT Gateway (menor custo). Quando false, cria um por AZ."
+  default     = true
+}

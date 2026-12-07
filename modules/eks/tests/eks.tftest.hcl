@@ -179,3 +179,13 @@ run "attaches_required_managed_policies" {
     error_message = "Node role should include AmazonEC2ContainerRegistryReadOnly."
   }
 }
+
+run "rejects_cluster_name_too_long_for_iam_roles" {
+  command = plan
+
+  variables {
+    cluster_name = "abcdefghij-abcdefghij-abcdefghij-abcdefghij-ab"
+  }
+
+  expect_failures = [var.cluster_name]
+}

@@ -1,0 +1,6 @@
+# Exceções aceitas no Trivy. Cada item precisa de uma justificativa.
+
+# Criptografia de secrets com chave KMS própria: a partir do Kubernetes 1.28 o EKS
+# já aplica envelope encryption aos dados da API com chave gerenciada pela AWS.
+# Revisar se o ambiente exigir uma chave controlada pelo cliente.
+AWS-0039
