@@ -17,3 +17,10 @@ override.tf.json
 # Logs & OS
 .DS_Store
 *.log
+
+# Downloads manuais de ferramentas na raiz e overrides locais
+/kubectl
+/kubectl.sha256
+/kubectl.exe
+/kubectl.exe.sha256
+local.mk
