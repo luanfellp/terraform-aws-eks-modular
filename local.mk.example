@@ -1,0 +1,10 @@
+# Copie para local.mk (ignorado pelo git) e ajuste. Não coloque segredos aqui.
+#
+# Acesso remoto ao cluster via túnel SSH (make tunnel):
+#TUNNEL_HOST = meu-servidor
+#TUNNEL_USER = meu-usuario
+#TUNNEL_SSH_PORT = 22
+#
+# Ajustes locais (opcionais):
+#DOCKER = sudo docker
+#K3S_CONTAINER = ministack-eks-000000000000-us-east-1-local-k8s
