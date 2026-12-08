@@ -301,6 +301,8 @@ modules/vpc/.terraform.lock.hcl
 modules/eks/.terraform.lock.hcl
 ```
 
+Política de versão: os módulos e o ambiente local usam a mesma restrição para o provider AWS, `~> 6.0` (qualquer 6.x, nunca a 7.0 sem revisão). A versão exata fica nos três lockfiles e só muda de propósito, com `terraform init -upgrade` em um Pull Request próprio.
+
 ---
 
 ## Planejando a infraestrutura
