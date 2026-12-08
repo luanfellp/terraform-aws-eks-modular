@@ -226,5 +226,7 @@ test-unit:
 	terraform -chdir=modules/eks test
 	terraform -chdir=environments/aws init -backend=false -input=false -lockfile=readonly
 	terraform -chdir=environments/aws test
+	terraform -chdir=bootstrap init -backend=false -input=false -lockfile=readonly
+	terraform -chdir=bootstrap test
 
 test: fmt-check lint validate test-unit
