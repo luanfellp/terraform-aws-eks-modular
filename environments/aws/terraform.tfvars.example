@@ -1,0 +1,4 @@
+# Copie para terraform.tfvars (ignorado pelo git) e preencha.
+# allowed_account_ids: o ID da conta AWS onde o ambiente será criado.
+allowed_account_ids = ["000000000000"]
+environment         = "dev"

@@ -224,5 +224,7 @@ test-unit:
 	terraform -chdir=modules/vpc test
 	terraform -chdir=modules/eks init -backend=false -input=false -lockfile=readonly
 	terraform -chdir=modules/eks test
+	terraform -chdir=environments/aws init -backend=false -input=false -lockfile=readonly
+	terraform -chdir=environments/aws test
 
 test: fmt-check lint validate test-unit
