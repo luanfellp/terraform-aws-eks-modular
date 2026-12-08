@@ -1,6 +1,6 @@
 # Infraestrutura Modular AWS EKS com Terraform e MiniStack
 
-![Terraform](https://img.shields.io/badge/Terraform-%3E%3D1.7-623CE4?logo=terraform&logoColor=white)
+![Terraform](https://img.shields.io/badge/Terraform-%3E%3D1.11-623CE4?logo=terraform&logoColor=white)
 ![Kubernetes](https://img.shields.io/badge/Kubernetes-EKS-326CE5?logo=kubernetes&logoColor=white)
 ![MiniStack](https://img.shields.io/badge/MiniStack-Local%20AWS%20Simulation-FF6C37)
 ![GitHub Actions](https://img.shields.io/badge/GitHub%20Actions-CI-2088FF?logo=github-actions&logoColor=white)
@@ -110,6 +110,17 @@ A abordagem permite validar diferentes aspectos da infraestrutura:
 │   └── workflows/
 │       └── terraform-ci.yml
 ├── environments/
+│   ├── aws/                 # AWS real: backend S3, não aplicado por este repositório
+│   │   ├── tests/
+│   │   │   └── aws.tftest.hcl
+│   │   ├── .terraform.lock.hcl
+│   │   ├── backend.tf
+│   │   ├── lab.tf
+│   │   ├── main.tf
+│   │   ├── outputs.tf
+│   │   ├── providers.tf
+│   │   ├── variables.tf
+│   │   └── versions.tf
 │   └── local/
 │       ├── .terraform.lock.hcl
 │       ├── lab.tf
@@ -170,7 +181,7 @@ A abordagem permite validar diferentes aspectos da infraestrutura:
 
 Para executar o laboratório local e toda a suíte de testes:
 
-- Terraform >= 1.7
+- Terraform >= 1.11
 - Docker (com acesso ao daemon, ver abaixo)
 - kubectl (mesma versão minor do K3s, 1.31)
 - curl
@@ -189,7 +200,7 @@ tflint --version
 trivy --version
 ```
 
-Terraform 1.7 ou superior é utilizado para permitir a execução dos testes nativos com providers mockados.
+Terraform 1.11 ou superior é exigido pelo backend S3 com lock nativo (`use_lockfile`) de `environments/aws`, e também roda os testes nativos com providers mockados. O CI fixa a versão 1.11.4.
 
 ### Acesso ao Docker
 
@@ -940,10 +951,42 @@ Os módulos foram estruturados para separar componentes de VPC e EKS e permitir 
 
 O ambiente local e os testes mockados existem para reduzir a necessidade de provisionamento durante o desenvolvimento, mas não substituem completamente testes de integração com serviços AWS reais.
 
+### Ambiente `environments/aws` (código pronto, nunca aplicado aqui)
+
+O repositório tem o código de um ambiente AWS real, mas **nada foi aplicado em conta AWS**, e os testes com providers mockados não substituem isso. Para usar, o dono da conta faz estes passos, nesta ordem, sem `sudo`:
+
+1. Copie e preencha o bootstrap:
+   ```bash
+   cp bootstrap/terraform.tfvars.example bootstrap/terraform.tfvars
+   ```
+   Edite `allowed_account_ids` com o ID da conta.
+2. Crie o bucket de state (uma vez, com state local):
+   ```bash
+   terraform -chdir=bootstrap init
+   terraform -chdir=bootstrap apply
+   ```
+   Guarde `bootstrap/terraform.tfstate` com backup. Ele guarda o bucket que guarda o state dos outros ambientes.
+3. Configure o backend de `environments/aws`:
+   ```bash
+   cp environments/aws/backend.hcl.example environments/aws/backend.hcl
+   cp environments/aws/terraform.tfvars.example environments/aws/terraform.tfvars
+   ```
+   Em `backend.hcl`, troque `bucket` pelo valor de `tfstate_bucket` (saída do bootstrap). Em `terraform.tfvars`, ponha o ID da conta em `allowed_account_ids`.
+4. Planeje e aplique, sempre com confirmação interativa:
+   ```bash
+   make init ENV_DIR=environments/aws
+   make plan ENV_DIR=environments/aws
+   make apply ENV_DIR=environments/aws
+   ```
+   Em `environments/aws`, `apply` nunca usa `-auto-approve`. `destroy` exige `CONFIRM=<cluster_name>`, o nome em `environments/aws/lab.tf`:
+   ```bash
+   make destroy ENV_DIR=environments/aws CONFIRM=eks-modular-dev
+   ```
+
+**Ainda não validado em conta real:** o lock no S3, a permissão da conta para o provider e o custo efetivo do ambiente (EKS, NAT Gateway e nós). Os testes provam a lógica do código, não a AWS. O endpoint EKS é privado; o acesso a partir de fora fica para o próximo passo.
+
 Antes de utilizar uma implementação equivalente em produção, considere pelo menos:
 
-- backend remoto para Terraform state
-- state locking
 - NAT Gateway por AZ e VPC Endpoints
 - VPC Flow Logs
 - controle de acesso ao endpoint EKS

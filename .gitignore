@@ -24,3 +24,8 @@ override.tf.json
 /kubectl.exe
 /kubectl.exe.sha256
 local.mk
+
+# Backend e planos da AWS (valores específicos de conta; nunca versionar)
+backend.hcl
+*.tfplan
+tfplan

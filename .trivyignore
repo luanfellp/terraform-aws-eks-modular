@@ -4,3 +4,8 @@
 # já aplica envelope encryption aos dados da API com chave gerenciada pela AWS.
 # Revisar se o ambiente exigir uma chave controlada pelo cliente.
 AWS-0039
+
+# Bucket de state (bootstrap/): criptografia SSE-S3, com chave gerenciada pela AWS.
+# Chave KMS própria custa cerca de US$ 1/mês e exige permissão kms:Decrypt de quem
+# lê o state. Revisar se o state passar a guardar dados mais sensíveis.
+AWS-0132
