@@ -112,6 +112,7 @@ A abordagem permite validar diferentes aspectos da infraestrutura:
 ├── environments/
 │   └── local/
 │       ├── .terraform.lock.hcl
+│       ├── lab.tf
 │       ├── main.tf
 │       ├── outputs.tf
 │       └── providers.tf
@@ -199,6 +200,8 @@ Se `docker info` responder `permission denied` no `docker.sock`, há duas opçõ
 
 Para um servidor compartilhado, a segunda opção é a mais segura.
 
+Use `sudo` só para o Docker, nunca `sudo make apply` (nem `sudo make init`, `plan` ou `destroy`). Rodado como root, o Terraform deixa o `terraform.tfstate` e o `.terraform` com dono root, e as execuções seguintes sem sudo falham. Por isso o `Makefile` recusa `init`, `plan`, `apply` e `destroy` sob `sudo`, com a mensagem `não rode o Terraform com sudo; só o Docker precisa (DOCKER="sudo docker")`. Se precisar mesmo assim, há o escape `ALLOW_ROOT_TERRAFORM=1`.
+
 ### Instalando o kubectl com checksum
 
 Linux ou WSL, em uma pasta fora do repositório:
@@ -247,6 +250,25 @@ STS -> http://localhost:4566
 ```
 
 Nenhuma credencial AWS real é necessária para esse laboratório.
+
+### Configuração do laboratório
+
+O nome do cluster e a região ficam em um único lugar, `environments/local/lab.tf`:
+
+```hcl
+locals {
+  cluster_name = "local-k8s"
+  aws_region   = "us-east-1"
+}
+```
+
+O Terraform (`main.tf` e `providers.tf`) e o `Makefile` leem esses valores desse arquivo. As Availability Zones são derivadas da região (`<região>a` e `<região>b`).
+
+- Para trocar o nome ou a região, edite só o `lab.tf`. Não defina `CLUSTER_NAME` nem `AWS_REGION` no `local.mk` ou em variáveis de ambiente: esses valores são ignorados.
+- Rode `make destroy` antes de trocar o nome ou a região. Caso contrário, o Terraform tenta substituir o cluster existente e o container K3s antigo fica órfão.
+- Depois da troca, rode `make doctor`: ele valida o formato do nome e da região e avisa se algo diverge.
+
+Passar `CLUSTER_NAME=outro` na linha de comando do `make` ainda funciona para os alvos de Kubernetes (por exemplo, para gerar o kubeconfig de outro cluster), mas não muda o que o Terraform cria; o `make doctor` emite um `[aviso]` nesse caso.
 
 ---
 
@@ -301,6 +323,8 @@ modules/vpc/.terraform.lock.hcl
 modules/eks/.terraform.lock.hcl
 ```
 
+Política de versão: os módulos e o ambiente local usam a mesma restrição para o provider AWS, `~> 6.0` (qualquer 6.x, nunca a 7.0 sem revisão). A versão exata fica nos três lockfiles e só muda de propósito, com `terraform init -upgrade` em um Pull Request próprio.
+
 ---
 
 ## Planejando a infraestrutura
@@ -353,7 +377,7 @@ O arquivo é salvo em:
 ~/.kube/ministack-local-k8s.yaml
 ```
 
-Ele tem permissão 600. Rodando com `sudo`, o arquivo vai para o home de quem chamou o `sudo`, com o dono correto.
+Ele tem permissão 600. Rodando com `sudo`, o arquivo vai para o home de quem chamou o `sudo`, com o dono e o grupo dessa pessoa. Se esse home não for encontrado, o `make` avisa e usa o `HOME` atual.
 
 O Makefile não sobrescreve o kubeconfig principal em:
 
@@ -530,7 +554,7 @@ Exibe node, Deployment, Pods e Service do ambiente de demonstração.
 
 `make doctor`
 
-Diagnóstico somente leitura do ambiente: ferramentas, Docker, MiniStack, container K3s, kubeconfig e coerência do nome do cluster.
+Diagnóstico somente leitura do ambiente: ferramentas, configuração do laboratório (`lab.tf`), dono do state do Terraform, Docker, MiniStack, container K3s e kubeconfig. Do state ele só consulta o dono dos arquivos, nunca o conteúdo.
 
 `make tunnel`
 
@@ -1011,6 +1035,8 @@ icacls "$HOME\.kube\ministack-local-k8s.yaml" /inheritance:r /grant:r "$env:USER
 | `yaml: did not find expected key` | kubeconfig corrompido, por exemplo com prompt de senha gravado no arquivo | copie o arquivo de novo |
 | container `ministack` usa outra imagem | container criado antes da versão fixada | `make down` e depois `make up` |
 | `kubeconfig pertence a root` | arquivo criado por `sudo` em versão anterior | `sudo rm` do arquivo e `make kubeconfig` sem sudo |
+| `state do Terraform não pertence a <usuario>` ou `permission denied` no `terraform.tfstate` | `make apply` (ou outro alvo do Terraform) rodado com `sudo` | `sudo chown <usuario>: environments/local/terraform.tfstate*` (e `sudo chown -R <usuario>: environments/local/.terraform`, se o `make doctor` apontar); depois rode o Terraform sem sudo |
+| `não rode o Terraform com sudo` | `sudo make init/plan/apply/destroy` | rode sem `sudo`; para o Docker, use `DOCKER="sudo docker"` |
 
 ## Destruindo o ambiente
 
