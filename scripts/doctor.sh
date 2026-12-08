@@ -7,6 +7,15 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 read -r -a docker_cmd <<< "${DOCKER:-docker}"
 problemas=0
 
+# Dono esperado dos arquivos do laboratório: quem chamou o sudo, ou o usuário atual.
+if [ "$(id -u)" = "0" ] && [ -n "${SUDO_USER:-}" ]; then
+  usuario="$SUDO_USER"
+  via_sudo=1
+else
+  usuario="$(id -un)"
+  via_sudo=0
+fi
+
 ok()       { printf '[ok]       %s\n' "$1"; }
 aviso()    { printf '[aviso]    %s\n' "$1"; }
 pendente() { printf '[pendente] %s\n           -> %s\n' "$1" "$2"; }
@@ -67,7 +76,34 @@ if [ -f "$SCRIPT_DIR/../local.mk" ] && grep -Eq '^[[:space:]]*(export[[:space:]]
   aviso "local.mk define CLUSTER_NAME ou AWS_REGION; esses valores são ignorados (a fonte é $LAB_FILE)"
 fi
 
-# 3. Acesso ao daemon Docker
+# 3. State do Terraform: só o dono dos arquivos (stat); o conteúdo nunca é lido.
+state_alheio=""
+state_existe=0
+for f in "$ENV_DIR"/terraform.tfstate "$ENV_DIR"/terraform.tfstate.*; do
+  [ -e "$f" ] || continue
+  state_existe=1
+  dono="$(stat -c %U "$f")"
+  [ "$dono" = "$usuario" ] || state_alheio="$state_alheio ${f##*/} ($dono)"
+done
+if [ "$state_existe" = 0 ]; then
+  pendente "sem terraform.tfstate em $ENV_DIR (normal antes do primeiro apply)" "make init && make apply"
+elif [ -n "$state_alheio" ]; then
+  falta "state do Terraform não pertence a $usuario:$state_alheio" "sudo chown $usuario: $ENV_DIR/terraform.tfstate*  (depois rode o Terraform sem sudo)"
+else
+  ok "terraform.tfstate pertence a $usuario"
+fi
+if [ -d "$ENV_DIR/.terraform" ]; then
+  alheio="$(find "$ENV_DIR/.terraform" ! -user "$usuario" -print -quit 2>/dev/null)"
+  if [ -n "$alheio" ]; then
+    falta "$ENV_DIR/.terraform tem arquivos de outro usuário (ex.: $alheio, de $(stat -c %U "$alheio"))" "sudo chown -R $usuario: $ENV_DIR/.terraform"
+  else
+    ok "$ENV_DIR/.terraform pertence a $usuario"
+  fi
+else
+  pendente "$ENV_DIR/.terraform não existe" "make init"
+fi
+
+# 4. Acesso ao daemon Docker
 if "${docker_cmd[@]}" info >/dev/null 2>&1; then
   ok "daemon Docker acessível (${DOCKER:-docker})"
 else
@@ -76,11 +112,13 @@ else
   exit 1
 fi
 
-if [ "$(id -u)" = "0" ]; then
+if [ "$via_sudo" = 1 ]; then
+  aviso "executando com sudo: o kubeconfig vai para $KUBECONFIG_FILE, com dono $usuario. Use sudo só para o Docker (DOCKER=\"sudo docker\"), nunca para o Terraform"
+elif [ "$(id -u)" = "0" ]; then
   aviso "executando como root: o kubeconfig vai para $KUBECONFIG_FILE"
 fi
 
-# 4. Container e API do MiniStack
+# 5. Container e API do MiniStack
 if "${docker_cmd[@]}" inspect "$MINISTACK_NAME" >/dev/null 2>&1; then
   img="$("${docker_cmd[@]}" inspect -f '{{.Config.Image}}' "$MINISTACK_NAME")"
   running="$("${docker_cmd[@]}" inspect -f '{{.State.Running}}' "$MINISTACK_NAME")"
@@ -113,7 +151,7 @@ else
   aviso "MiniStack não respondeu em 127.0.0.1:$MINISTACK_PORT (normal se 'make up' ainda não rodou)"
 fi
 
-# 5. Container K3s criado pelo MiniStack
+# 6. Container K3s criado pelo MiniStack
 k3s="$(bash "$SCRIPT_DIR/k3s-container.sh" "$CLUSTER_NAME" "$AWS_REGION" 2>/dev/null)"
 if [ -n "$k3s" ]; then
   ok "container K3s do cluster $CLUSTER_NAME: $k3s"
@@ -133,14 +171,14 @@ fi
       aviso "container K3s órfão ou de outro cluster: $orphan (remova manualmente se não for usar)"
     done
 
-# 6. Kubeconfig
+# 7. Kubeconfig
 if [ -f "$KUBECONFIG_FILE" ]; then
   owner="$(stat -c %U "$KUBECONFIG_FILE")"
   mode="$(stat -c %a "$KUBECONFIG_FILE")"
-  if [ "$owner" = "$(id -un)" ]; then
+  if [ "$owner" = "$usuario" ]; then
     ok "kubeconfig pertence a $owner"
   else
-    falta "kubeconfig pertence a $owner, não a $(id -un)" "rode 'make kubeconfig' sem sudo (ou com DOCKER=\"sudo docker\")"
+    falta "kubeconfig pertence a $owner, não a $usuario" "sudo chown $usuario: $KUBECONFIG_FILE  (ou apague e rode 'make kubeconfig' sem sudo, com DOCKER=\"sudo docker\" se preciso)"
   fi
   if [ "$mode" = "600" ]; then
     ok "permissão do kubeconfig: 600"

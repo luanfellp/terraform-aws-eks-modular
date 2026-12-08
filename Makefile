@@ -21,22 +21,46 @@ K3S_CONTAINER ?=
 K3S_API_PORT ?= 16443
 KUBE_CONTEXT ?= ministack-$(CLUSTER_NAME)
 
-# Com sudo, o kubeconfig vai para o HOME de quem chamou o sudo, com o dono correto.
+# Com sudo, o kubeconfig vai para o HOME de quem chamou o sudo, com o dono e o
+# grupo dessa pessoa. Se o getent não achar esse home, avisa e usa o HOME atual.
+RUNNING_AS_SUDO :=
 ifeq ($(shell id -u),0)
-  ifdef SUDO_USER
-    KUBE_HOME ?= $(shell getent passwd "$(SUDO_USER)" | cut -d: -f6)
-    KUBE_OWNER_OPT = -o $(SUDO_USER) -g $(SUDO_USER)
+  ifneq ($(strip $(SUDO_USER)),)
+    RUNNING_AS_SUDO := 1
+    SUDO_HOME := $(shell h=$$(getent passwd "$(SUDO_USER)" 2>/dev/null | cut -d: -f6); \
+	[ -n "$$h" ] && [ "$$h" != / ] && [ -d "$$h" ] && printf '%s' "$$h")
+    SUDO_GROUP := $(shell id -gn "$(SUDO_USER)" 2>/dev/null)
+    ifeq ($(SUDO_HOME),)
+      $(warning Aviso: nao achei o home de SUDO_USER=$(SUDO_USER); o kubeconfig vai para HOME=$(HOME))
+    else
+      KUBE_HOME ?= $(SUDO_HOME)
+      ifneq ($(SUDO_GROUP),)
+        KUBE_OWNER_OPT = -o $(SUDO_USER) -g $(SUDO_GROUP)
+      endif
+    endif
   endif
 endif
 KUBE_HOME ?= $(HOME)
 KUBE_OWNER_OPT ?=
-KUBECONFIG_FILE ?= $(KUBE_HOME)/.kube/ministack-$(CLUSTER_NAME).yaml
+# Sem home conhecido, fica vazio (nunca /.kube/...) e os alvos de Kubernetes param com erro.
+KUBECONFIG_FILE ?= $(if $(filter-out /,$(strip $(KUBE_HOME))),$(KUBE_HOME)/.kube/ministack-$(CLUSTER_NAME).yaml)
+
+# O Terraform não roda com sudo: o state e o .terraform ficariam com dono root.
+# Só o Docker precisa de sudo (DOCKER="sudo docker"). Escape: ALLOW_ROOT_TERRAFORM=1.
+TF_ROOT_BLOCK :=
+ifeq ($(RUNNING_AS_SUDO),1)
+  ifneq ($(ALLOW_ROOT_TERRAFORM),1)
+    TF_ROOT_BLOCK := 1
+  endif
+endif
 
 # Guarda dos alvos que dependem do nome do cluster (kubeconfig, deploy-app, status):
 # mesmo formato que o make doctor valida.
 LAB_CHECK = printf '%s\n' "$(CLUSTER_NAME)" | grep -Eqx '[0-9A-Za-z][0-9A-Za-z_-]{0,44}' \
 	&& printf '%s\n' "$(AWS_REGION)" | grep -Eqx '[a-z]{2}(-[a-z]+)+-[0-9]+' || { \
 	echo "Erro: cluster_name ou aws_region ausente ou invalido em $(LAB_FILE) (lido: '$(CLUSTER_NAME)', '$(AWS_REGION)'). Rode 'make doctor'."; exit 1; }
+KUBECONFIG_CHECK = case "$(KUBECONFIG_FILE)" in ""|/.kube/*) \
+	echo "Erro: nao consegui determinar o home para o kubeconfig. Defina KUBE_HOME=<diretorio> ou KUBECONFIG_FILE=<arquivo>."; exit 1;; esac
 
 # Acesso remoto: definir em local.mk (ver local.mk.example), nunca aqui.
 TUNNEL_HOST ?=
@@ -46,7 +70,7 @@ TUNNEL_SSH_PORT ?= 22
 K8S_MANIFEST ?= k8s/app-demo.yaml
 K8S_NAMESPACE ?= demo
 
-.PHONY: up down init plan apply destroy kubeconfig deploy-app status doctor tunnel fmt fmt-check lint validate test-unit test
+.PHONY: terraform-guard up down init plan apply destroy kubeconfig deploy-app status doctor tunnel fmt fmt-check lint validate test-unit test
 
 up:
 	@echo "Iniciando MiniStack..."
@@ -75,20 +99,29 @@ down:
 	@echo "Parando MiniStack..."
 	@$(DOCKER) rm -f $(MINISTACK_NAME) >/dev/null 2>&1 || true
 
-init:
+# O "+" faz a guarda rodar também com make -n.
+terraform-guard:
+	+@if [ "$(TF_ROOT_BLOCK)" = 1 ]; then \
+		echo 'Erro: não rode o Terraform com sudo; só o Docker precisa (DOCKER="sudo docker").'; \
+		echo 'Rode sem sudo. Para forçar mesmo assim: ALLOW_ROOT_TERRAFORM=1.'; \
+		exit 1; \
+	fi
+
+init: terraform-guard
 	terraform -chdir=$(ENV_DIR) init
 
-plan:
+plan: terraform-guard
 	terraform -chdir=$(ENV_DIR) plan
 
-apply:
+apply: terraform-guard
 	terraform -chdir=$(ENV_DIR) apply -auto-approve
 
-destroy:
+destroy: terraform-guard
 	terraform -chdir=$(ENV_DIR) destroy -auto-approve
 
 kubeconfig:
 	@$(LAB_CHECK)
+	@$(KUBECONFIG_CHECK)
 	@set -eu; \
 	command -v kubectl >/dev/null 2>&1 || { echo "Erro: kubectl nao encontrado. Veja README > Pre-requisitos (instalacao com checksum)."; exit 1; }; \
 	container="$(K3S_CONTAINER)"; \
@@ -119,6 +152,7 @@ kubeconfig:
 
 deploy-app:
 	@$(LAB_CHECK)
+	@$(KUBECONFIG_CHECK)
 	@command -v kubectl >/dev/null 2>&1 || { echo "Erro: kubectl nao encontrado. Veja README > Pre-requisitos."; exit 1; }
 	@test -f "$(KUBECONFIG_FILE)" || \
 		(echo "Erro: kubeconfig nao encontrado. Execute 'make kubeconfig' primeiro." && exit 1)
@@ -132,6 +166,7 @@ deploy-app:
 
 status:
 	@$(LAB_CHECK)
+	@$(KUBECONFIG_CHECK)
 	@command -v kubectl >/dev/null 2>&1 || { echo "Erro: kubectl nao encontrado. Veja README > Pre-requisitos."; exit 1; }
 	@test -f "$(KUBECONFIG_FILE)" || \
 		(echo "Erro: kubeconfig nao encontrado. Execute 'make kubeconfig' primeiro." && exit 1)
