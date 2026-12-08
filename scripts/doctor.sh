@@ -21,7 +21,53 @@ for tool in docker kubectl terraform curl; do
   fi
 done
 
-# 2. Acesso ao daemon Docker
+# 2. Configuração do laboratório (só lê o lab.tf; não depende de state nem de Docker)
+ENV_DIR="${ENV_DIR:-environments/local}"
+LAB_FILE="${LAB_FILE:-$ENV_DIR/lab.tf}"
+lab_value() {
+  sed -nE "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*\"([^\"]*)\".*/\\1/p" "$LAB_FILE" 2>/dev/null | head -n1
+}
+if [ -r "$LAB_FILE" ]; then
+  lab_name="$(lab_value cluster_name)"
+  lab_region="$(lab_value aws_region)"
+  if [[ "$lab_name" =~ ^[0-9A-Za-z][0-9A-Za-z_-]{0,44}$ ]]; then
+    ok "cluster_name em $LAB_FILE: $lab_name"
+  else
+    falta "cluster_name ausente ou inválido em $LAB_FILE: '$lab_name'" "use letras, números, - ou _ (até 45 caracteres, começando por letra ou número)"
+  fi
+  if [[ "$lab_region" =~ ^[a-z]{2}(-[a-z]+)+-[0-9]+$ ]]; then
+    ok "aws_region em $LAB_FILE: $lab_region"
+  else
+    falta "aws_region ausente ou inválida em $LAB_FILE: '$lab_region'" "use o formato de uma região AWS: duas letras, uma ou mais partes em minúsculas e um número, separados por hífen"
+  fi
+else
+  lab_name=""
+  lab_region=""
+  falta "não encontrei $LAB_FILE" "restaure o arquivo com 'git checkout -- $LAB_FILE'"
+fi
+
+# Valores efetivos do make. Sem make (bash scripts/doctor.sh), vale o lab.tf.
+CLUSTER_NAME="${CLUSTER_NAME:-$lab_name}"
+AWS_REGION="${AWS_REGION:-$lab_region}"
+for var in CLUSTER_NAME AWS_REGION; do
+  origin_var="${var}_ORIGIN"
+  effective="${!var}"
+  if [ "$var" = CLUSTER_NAME ]; then expected="$lab_name"; else expected="$lab_region"; fi
+  if [ "${!origin_var:-}" = "command line" ]; then
+    if [ "$effective" != "$expected" ]; then
+      aviso "$var=$effective veio da linha de comando; o Terraform continua usando '$expected' de $LAB_FILE"
+    else
+      aviso "$var definido na linha de comando (mesmo valor de $LAB_FILE); não é necessário"
+    fi
+  elif [ -n "$expected" ] && [ "$effective" != "$expected" ]; then
+    falta "$var=$effective no make, mas $LAB_FILE usa $expected" "edite só $LAB_FILE e não defina $var em outro lugar"
+  fi
+done
+if [ -f "$SCRIPT_DIR/../local.mk" ] && grep -Eq '^[[:space:]]*(export[[:space:]]+)?(CLUSTER_NAME|AWS_REGION)[[:space:]]*[:?+!]*=' "$SCRIPT_DIR/../local.mk"; then
+  aviso "local.mk define CLUSTER_NAME ou AWS_REGION; esses valores são ignorados (a fonte é $LAB_FILE)"
+fi
+
+# 3. Acesso ao daemon Docker
 if "${docker_cmd[@]}" info >/dev/null 2>&1; then
   ok "daemon Docker acessível (${DOCKER:-docker})"
 else
@@ -34,7 +80,7 @@ if [ "$(id -u)" = "0" ]; then
   aviso "executando como root: o kubeconfig vai para $KUBECONFIG_FILE"
 fi
 
-# 3. Container e API do MiniStack
+# 4. Container e API do MiniStack
 if "${docker_cmd[@]}" inspect "$MINISTACK_NAME" >/dev/null 2>&1; then
   img="$("${docker_cmd[@]}" inspect -f '{{.Config.Image}}' "$MINISTACK_NAME")"
   running="$("${docker_cmd[@]}" inspect -f '{{.State.Running}}' "$MINISTACK_NAME")"
@@ -67,7 +113,7 @@ else
   aviso "MiniStack não respondeu em 127.0.0.1:$MINISTACK_PORT (normal se 'make up' ainda não rodou)"
 fi
 
-# 4. Container K3s criado pelo MiniStack
+# 5. Container K3s criado pelo MiniStack
 k3s="$(bash "$SCRIPT_DIR/k3s-container.sh" "$CLUSTER_NAME" "$AWS_REGION" 2>/dev/null)"
 if [ -n "$k3s" ]; then
   ok "container K3s do cluster $CLUSTER_NAME: $k3s"
@@ -87,7 +133,7 @@ fi
       aviso "container K3s órfão ou de outro cluster: $orphan (remova manualmente se não for usar)"
     done
 
-# 5. Kubeconfig
+# 6. Kubeconfig
 if [ -f "$KUBECONFIG_FILE" ]; then
   owner="$(stat -c %U "$KUBECONFIG_FILE")"
   mode="$(stat -c %a "$KUBECONFIG_FILE")"
@@ -108,16 +154,6 @@ if [ -f "$KUBECONFIG_FILE" ]; then
   fi
 else
   pendente "kubeconfig não existe em $KUBECONFIG_FILE" "make kubeconfig"
-fi
-
-# 6. Coerência entre Makefile e Terraform
-tf_name="$(grep -E 'cluster_name[[:space:]]*=[[:space:]]*"' "$ENV_DIR/main.tf" 2>/dev/null | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')"
-if [ -z "$tf_name" ]; then
-  aviso "não consegui ler cluster_name em $ENV_DIR/main.tf"
-elif [ "$tf_name" = "$CLUSTER_NAME" ]; then
-  ok "CLUSTER_NAME ($CLUSTER_NAME) bate com $ENV_DIR/main.tf"
-else
-  falta "CLUSTER_NAME=$CLUSTER_NAME no Makefile, mas $ENV_DIR/main.tf usa $tf_name" "ajuste CLUSTER_NAME (ou local.mk) para $tf_name"
 fi
 
 echo

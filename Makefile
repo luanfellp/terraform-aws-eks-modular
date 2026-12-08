@@ -6,13 +6,20 @@ DOCKER ?= docker
 MINISTACK_NAME ?= ministack
 MINISTACK_IMAGE ?= ministackorg/ministack:1.5.47-full
 MINISTACK_PORT ?= 4566
-AWS_REGION ?= us-east-1
-CLUSTER_NAME ?= local-k8s
+
+# Nome do cluster e região: fonte única em environments/local/lab.tf (ver README).
+# Atribuição com := depois do include: valores em local.mk ou no ambiente são
+# ignorados; só a linha de comando (make CLUSTER_NAME=...) sobrescreve, e o
+# make doctor avisa quando isso acontece.
+LAB_FILE := $(ENV_DIR)/lab.tf
+lab_value = $(shell sed -nE 's/^[[:space:]]*$(1)[[:space:]]*=[[:space:]]*"([^"]*)".*/\1/p' "$(LAB_FILE)" 2>/dev/null | head -n1)
+CLUSTER_NAME := $(call lab_value,cluster_name)
+AWS_REGION := $(call lab_value,aws_region)
 
 # Vazio = descobrir o container K3s criado pelo MiniStack (scripts/k3s-container.sh).
 K3S_CONTAINER ?=
 K3S_API_PORT ?= 16443
-KUBE_CONTEXT ?= ministack-local-k8s
+KUBE_CONTEXT ?= ministack-$(CLUSTER_NAME)
 
 # Com sudo, o kubeconfig vai para o HOME de quem chamou o sudo, com o dono correto.
 ifeq ($(shell id -u),0)
@@ -24,6 +31,12 @@ endif
 KUBE_HOME ?= $(HOME)
 KUBE_OWNER_OPT ?=
 KUBECONFIG_FILE ?= $(KUBE_HOME)/.kube/ministack-$(CLUSTER_NAME).yaml
+
+# Guarda dos alvos que dependem do nome do cluster (kubeconfig, deploy-app, status):
+# mesmo formato que o make doctor valida.
+LAB_CHECK = printf '%s\n' "$(CLUSTER_NAME)" | grep -Eqx '[0-9A-Za-z][0-9A-Za-z_-]{0,44}' \
+	&& printf '%s\n' "$(AWS_REGION)" | grep -Eqx '[a-z]{2}(-[a-z]+)+-[0-9]+' || { \
+	echo "Erro: cluster_name ou aws_region ausente ou invalido em $(LAB_FILE) (lido: '$(CLUSTER_NAME)', '$(AWS_REGION)'). Rode 'make doctor'."; exit 1; }
 
 # Acesso remoto: definir em local.mk (ver local.mk.example), nunca aqui.
 TUNNEL_HOST ?=
@@ -75,6 +88,7 @@ destroy:
 	terraform -chdir=$(ENV_DIR) destroy -auto-approve
 
 kubeconfig:
+	@$(LAB_CHECK)
 	@set -eu; \
 	command -v kubectl >/dev/null 2>&1 || { echo "Erro: kubectl nao encontrado. Veja README > Pre-requisitos (instalacao com checksum)."; exit 1; }; \
 	container="$(K3S_CONTAINER)"; \
@@ -104,6 +118,7 @@ kubeconfig:
 	echo "API Server: https://127.0.0.1:$$port"
 
 deploy-app:
+	@$(LAB_CHECK)
 	@command -v kubectl >/dev/null 2>&1 || { echo "Erro: kubectl nao encontrado. Veja README > Pre-requisitos."; exit 1; }
 	@test -f "$(KUBECONFIG_FILE)" || \
 		(echo "Erro: kubeconfig nao encontrado. Execute 'make kubeconfig' primeiro." && exit 1)
@@ -116,6 +131,7 @@ deploy-app:
 		--timeout=120s
 
 status:
+	@$(LAB_CHECK)
 	@command -v kubectl >/dev/null 2>&1 || { echo "Erro: kubectl nao encontrado. Veja README > Pre-requisitos."; exit 1; }
 	@test -f "$(KUBECONFIG_FILE)" || \
 		(echo "Erro: kubeconfig nao encontrado. Execute 'make kubeconfig' primeiro." && exit 1)
@@ -130,6 +146,7 @@ status:
 doctor:
 	@env DOCKER="$(DOCKER)" MINISTACK_NAME="$(MINISTACK_NAME)" MINISTACK_IMAGE="$(MINISTACK_IMAGE)" \
 		MINISTACK_PORT="$(MINISTACK_PORT)" AWS_REGION="$(AWS_REGION)" CLUSTER_NAME="$(CLUSTER_NAME)" \
+		AWS_REGION_ORIGIN="$(origin AWS_REGION)" CLUSTER_NAME_ORIGIN="$(origin CLUSTER_NAME)" LAB_FILE="$(LAB_FILE)" \
 		K3S_API_PORT="$(K3S_API_PORT)" KUBECONFIG_FILE="$(KUBECONFIG_FILE)" ENV_DIR="$(ENV_DIR)" \
 		bash scripts/doctor.sh
 

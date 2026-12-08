@@ -1,5 +1,9 @@
 # Copie para local.mk (ignorado pelo git) e ajuste. Não coloque segredos aqui.
 #
+# O nome do cluster e a região NÃO ficam aqui: a fonte única é
+# environments/local/lab.tf. CLUSTER_NAME e AWS_REGION definidos neste arquivo
+# são ignorados (o make doctor avisa).
+#
 # Acesso remoto ao cluster via túnel SSH (make tunnel):
 #TUNNEL_HOST = meu-servidor
 #TUNNEL_USER = meu-usuario

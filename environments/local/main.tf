@@ -1,14 +1,10 @@
-locals {
-  cluster_name = "local-k8s"
-}
-
 module "vpc" {
   source = "../../modules/vpc"
 
   environment        = "local"
   cluster_name       = local.cluster_name
   cidr_block         = "10.0.0.0/16"
-  availability_zones = ["us-east-1a", "us-east-1b"]
+  availability_zones = ["${local.aws_region}a", "${local.aws_region}b"]
   public_subnets     = ["10.0.1.0/24", "10.0.2.0/24"]
   private_subnets    = ["10.0.10.0/24", "10.0.20.0/24"]
 }

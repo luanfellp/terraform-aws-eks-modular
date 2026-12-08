@@ -112,6 +112,7 @@ A abordagem permite validar diferentes aspectos da infraestrutura:
 ├── environments/
 │   └── local/
 │       ├── .terraform.lock.hcl
+│       ├── lab.tf
 │       ├── main.tf
 │       ├── outputs.tf
 │       └── providers.tf
@@ -247,6 +248,25 @@ STS -> http://localhost:4566
 ```
 
 Nenhuma credencial AWS real é necessária para esse laboratório.
+
+### Configuração do laboratório
+
+O nome do cluster e a região ficam em um único lugar, `environments/local/lab.tf`:
+
+```hcl
+locals {
+  cluster_name = "local-k8s"
+  aws_region   = "us-east-1"
+}
+```
+
+O Terraform (`main.tf` e `providers.tf`) e o `Makefile` leem esses valores desse arquivo. As Availability Zones são derivadas da região (`<região>a` e `<região>b`).
+
+- Para trocar o nome ou a região, edite só o `lab.tf`. Não defina `CLUSTER_NAME` nem `AWS_REGION` no `local.mk` ou em variáveis de ambiente: esses valores são ignorados.
+- Rode `make destroy` antes de trocar o nome ou a região. Caso contrário, o Terraform tenta substituir o cluster existente e o container K3s antigo fica órfão.
+- Depois da troca, rode `make doctor`: ele valida o formato do nome e da região e avisa se algo diverge.
+
+Passar `CLUSTER_NAME=outro` na linha de comando do `make` ainda funciona para os alvos de Kubernetes (por exemplo, para gerar o kubeconfig de outro cluster), mas não muda o que o Terraform cria; o `make doctor` emite um `[aviso]` nesse caso.
 
 ---
 
@@ -532,7 +552,7 @@ Exibe node, Deployment, Pods e Service do ambiente de demonstração.
 
 `make doctor`
 
-Diagnóstico somente leitura do ambiente: ferramentas, Docker, MiniStack, container K3s, kubeconfig e coerência do nome do cluster.
+Diagnóstico somente leitura do ambiente: ferramentas, configuração do laboratório (`lab.tf`), Docker, MiniStack, container K3s e kubeconfig.
 
 `make tunnel`
 
