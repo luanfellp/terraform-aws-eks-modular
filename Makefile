@@ -107,17 +107,29 @@ terraform-guard:
 		exit 1; \
 	fi
 
+# -auto-approve só no ambiente local (emulado). Em qualquer outro ambiente o
+# Terraform pede confirmação, e o destroy exige CONFIRM=<cluster_name>.
+IS_LOCAL_ENV := $(filter environments/local,$(patsubst %/,%,$(ENV_DIR)))
+AUTO_APPROVE := $(if $(IS_LOCAL_ENV),-auto-approve)
+
+# backend.hcl (ignorado pelo git) traz o bucket do state de cada ambiente AWS.
+INIT_BACKEND := $(if $(wildcard $(ENV_DIR)/backend.hcl),-backend-config=backend.hcl)
+
 init: terraform-guard
-	terraform -chdir=$(ENV_DIR) init
+	terraform -chdir=$(ENV_DIR) init $(INIT_BACKEND)
 
 plan: terraform-guard
 	terraform -chdir=$(ENV_DIR) plan
 
 apply: terraform-guard
-	terraform -chdir=$(ENV_DIR) apply -auto-approve
+	terraform -chdir=$(ENV_DIR) apply $(AUTO_APPROVE)
 
 destroy: terraform-guard
-	terraform -chdir=$(ENV_DIR) destroy -auto-approve
+	@if [ -z "$(IS_LOCAL_ENV)" ] && { [ -z "$(CLUSTER_NAME)" ] || [ "$(CONFIRM)" != "$(CLUSTER_NAME)" ]; }; then \
+		echo "Erro: destroy fora de environments/local exige CONFIRM=$(CLUSTER_NAME) (nome do cluster em $(LAB_FILE))."; \
+		exit 1; \
+	fi
+	terraform -chdir=$(ENV_DIR) destroy $(AUTO_APPROVE)
 
 kubeconfig:
 	@$(LAB_CHECK)
