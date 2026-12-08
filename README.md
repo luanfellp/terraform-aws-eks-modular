@@ -134,8 +134,12 @@ A abordagem permite validar diferentes aspectos da infraestrutura:
 │       ├── outputs.tf
 │       ├── variables.tf
 │       └── versions.tf
+├── scripts/
+│   ├── doctor.sh
+│   └── k3s-container.sh
 ├── .gitignore
 ├── .tflint.hcl
+├── local.mk.example
 ├── Makefile
 └── README.md
 ```
@@ -166,8 +170,9 @@ A abordagem permite validar diferentes aspectos da infraestrutura:
 Para executar o laboratório local e toda a suíte de testes:
 
 - Terraform >= 1.7
-- Docker
-- kubectl
+- Docker (com acesso ao daemon, ver abaixo)
+- kubectl (mesma versão minor do K3s, 1.31)
+- curl
 - GNU Make
 - TFLint
 - Trivy
@@ -184,6 +189,49 @@ trivy --version
 ```
 
 Terraform 1.7 ou superior é utilizado para permitir a execução dos testes nativos com providers mockados.
+
+### Acesso ao Docker
+
+Se `docker info` responder `permission denied` no `docker.sock`, há duas opções:
+
+- adicionar o usuário ao grupo `docker`. Atenção: quem está nesse grupo tem, na prática, acesso root à máquina;
+- manter o usuário fora do grupo e usar `DOCKER="sudo docker"` nos comandos do projeto, por exemplo `make kubeconfig DOCKER="sudo docker"`.
+
+Para um servidor compartilhado, a segunda opção é a mais segura.
+
+### Instalando o kubectl com checksum
+
+Linux ou WSL, em uma pasta fora do repositório:
+
+```bash
+cd "$(mktemp -d)"
+curl -LO https://dl.k8s.io/release/v1.31.4/bin/linux/amd64/kubectl
+curl -LO https://dl.k8s.io/release/v1.31.4/bin/linux/amd64/kubectl.sha256
+echo "$(cat kubectl.sha256)  kubectl" | sha256sum --check
+sudo install -o root -g root -m 0755 kubectl /usr/local/bin/kubectl
+```
+
+Windows, PowerShell, em uma pasta fora do repositório. A última linha deve mostrar `True`:
+
+```powershell
+Invoke-WebRequest https://dl.k8s.io/release/v1.31.4/bin/windows/amd64/kubectl.exe -OutFile kubectl.exe
+Invoke-WebRequest https://dl.k8s.io/release/v1.31.4/bin/windows/amd64/kubectl.exe.sha256 -OutFile kubectl.exe.sha256
+(Get-FileHash kubectl.exe -Algorithm SHA256).Hash.ToLower() -eq (Get-Content kubectl.exe.sha256)
+```
+
+### Início rápido
+
+```bash
+make doctor      # checa ferramentas, Docker, MiniStack e kubeconfig
+make up          # sobe o MiniStack
+make init
+make apply       # cria VPC, NAT, EKS e o cluster K3s dentro do MiniStack
+make kubeconfig  # gera ~/.kube/ministack-local-k8s.yaml
+make deploy-app
+make status
+```
+
+Rode `make doctor` a qualquer momento: ele só lê o ambiente e diz o próximo passo para cada item pendente.
 
 ---
 
@@ -297,11 +345,15 @@ Gere um kubeconfig dedicado:
 make kubeconfig
 ```
 
-O arquivo é salvo por padrão em:
+O `make kubeconfig` descobre sozinho o container K3s criado pelo MiniStack. O nome inclui o ID da conta mockada, por exemplo `ministack-eks-000000000000-us-east-1-local-k8s`. Se houver mais de um container correspondente, defina `K3S_CONTAINER=<nome>`.
+
+O arquivo é salvo em:
 
 ```text
 ~/.kube/ministack-local-k8s.yaml
 ```
+
+Ele tem permissão 600. Rodando com `sudo`, o arquivo vai para o home de quem chamou o `sudo`, com o dono correto.
 
 O Makefile não sobrescreve o kubeconfig principal em:
 
@@ -430,7 +482,9 @@ make plan
 make apply
 make destroy
 
+make doctor
 make kubeconfig
+make tunnel
 make deploy-app
 make status
 
@@ -473,6 +527,14 @@ Aplica o workload de demonstração e aguarda o rollout.
 `make status`
 
 Exibe node, Deployment, Pods e Service do ambiente de demonstração.
+
+`make doctor`
+
+Diagnóstico somente leitura do ambiente: ferramentas, Docker, MiniStack, container K3s, kubeconfig e coerência do nome do cluster.
+
+`make tunnel`
+
+Abre o túnel SSH para a API do K3s, a partir da máquina que vai usar o `kubectl`. Exige `TUNNEL_HOST` (ver `local.mk.example`).
 
 ### Qualidade
 
@@ -905,6 +967,51 @@ O objetivo é evitar a criação de uma implementação específica para laborat
 
 ---
 
+## Acesso a partir de outra máquina
+
+A API do K3s escuta só em `127.0.0.1` da VM, de propósito. Não exponha a porta na rede, não use `ssh -g` e não desligue a verificação TLS. Para acessar de outra máquina, use um túnel SSH.
+
+Na sua máquina, abra o túnel e deixe o terminal aberto:
+
+```bash
+make tunnel TUNNEL_HOST=<host-da-vm> TUNNEL_USER=<usuario>
+```
+
+Sem o `make`, o equivalente é `ssh -N -L 127.0.0.1:16443:127.0.0.1:16443 <usuario>@<host-da-vm>`.
+
+Copie o kubeconfig. Ele é uma credencial de administrador: mantenha a permissão 600 e nunca o versione nem o envie por chat ou e-mail.
+
+```bash
+scp <usuario>@<host-da-vm>:.kube/ministack-local-k8s.yaml ~/.kube/
+chmod 600 ~/.kube/ministack-local-k8s.yaml
+kubectl --kubeconfig ~/.kube/ministack-local-k8s.yaml get nodes
+```
+
+Se o arquivo na VM for de root, copie primeiro para o home do usuário, com `sudo install -m 600 -o <usuario> /root/.kube/ministack-local-k8s.yaml ~/ministack-local-k8s.yaml`, e apague essa cópia depois.
+
+No WSL, o túnel e o `kubectl` precisam rodar dentro do WSL, porque o `127.0.0.1` do Windows não é o do WSL. Guarde o kubeconfig no sistema de arquivos do WSL (`~/.kube`), não em `/mnt/c`, para a permissão 600 valer.
+
+No Windows, com o OpenSSH nativo, use os mesmos comandos com `$HOME\.kube\`. Para restringir o arquivo ao seu usuário:
+
+```powershell
+icacls "$HOME\.kube\ministack-local-k8s.yaml" /inheritance:r /grant:r "$env:USERNAME:F"
+```
+
+## Diagnóstico e solução de problemas
+
+`make doctor` mostra, para cada item, `[ok]`, `[falta]` (bloqueia), `[pendente]` (etapa ainda não feita) ou `[aviso]`, com o comando que resolve. Ele não altera nada.
+
+| Erro ou sintoma | Causa provável | Correção |
+|---|---|---|
+| `nenhum container K3s para o cluster` | o `make apply` ainda não rodou, ou o nome do cluster mudou | `make doctor`, depois `make apply` |
+| `kubectl nao encontrado` | kubectl não instalado | seção Pré-requisitos |
+| `permission denied ... docker.sock` | usuário sem acesso ao Docker | ver "Acesso ao Docker" |
+| `connection refused 127.0.0.1:16443` | túnel fechado (acesso remoto) ou container parado | reabra `make tunnel`; `make doctor` |
+| `localhost:8080` recusado | kubectl sem kubeconfig carregado | use `--kubeconfig ~/.kube/ministack-local-k8s.yaml` ou defina `KUBECONFIG` |
+| `yaml: did not find expected key` | kubeconfig corrompido, por exemplo com prompt de senha gravado no arquivo | copie o arquivo de novo |
+| container `ministack` usa outra imagem | container criado antes da versão fixada | `make down` e depois `make up` |
+| `kubeconfig pertence a root` | arquivo criado por `sudo` em versão anterior | `sudo rm` do arquivo e `make kubeconfig` sem sudo |
+
 ## Destruindo o ambiente
 
 Para remover os recursos controlados pelo Terraform:
@@ -912,6 +1019,8 @@ Para remover os recursos controlados pelo Terraform:
 ```bash
 make destroy
 ```
+
+Se o `make doctor` listar containers `ministack-eks-*` órfãos, remova-os manualmente com `docker rm -f <nome>` depois de confirmar que não são mais usados.
 
 Para remover o container do MiniStack:
 
