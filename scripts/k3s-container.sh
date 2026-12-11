@@ -21,7 +21,7 @@ fi
 
 if [ "$count" -gt 1 ]; then
   echo "Erro: mais de um container corresponde. Defina K3S_CONTAINER=<nome> no make:" >&2
-  printf '  %s\n' $matches >&2
+  while read -r name; do printf '  %s\n' "$name"; done <<< "$matches" >&2
   exit 2
 fi
 

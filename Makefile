@@ -218,6 +218,7 @@ fmt-check:
 lint:
 	tflint --init
 	tflint --recursive
+	shellcheck scripts/*.sh
 	trivy config $(TRIVY_FLAGS) .
 
 validate:
