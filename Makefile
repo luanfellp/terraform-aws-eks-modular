@@ -70,7 +70,12 @@ TUNNEL_SSH_PORT ?= 22
 K8S_MANIFEST ?= k8s/app-demo.yaml
 K8S_NAMESPACE ?= demo
 
-.PHONY: terraform-guard up down init plan apply destroy kubeconfig deploy-app status doctor tunnel fmt fmt-check lint validate test-unit test
+# Fonte única dos comandos de qualidade; o CI chama os mesmos alvos.
+TF_ROOTS := environments/local environments/aws bootstrap
+TF_TEST_DIRS := modules/vpc modules/eks environments/aws bootstrap
+TRIVY_FLAGS := --severity HIGH,CRITICAL --exit-code 1 --ignorefile .trivyignore
+
+.PHONY: terraform-guard up down init plan apply destroy kubeconfig deploy-app status doctor tunnel fmt fmt-check lint validate validate-all test-unit test
 
 up:
 	@echo "Iniciando MiniStack..."
@@ -213,20 +218,25 @@ fmt-check:
 lint:
 	tflint --init
 	tflint --recursive
-	trivy config .
+	trivy config $(TRIVY_FLAGS) .
 
 validate:
 	terraform -chdir=$(ENV_DIR) init -backend=false
 	terraform -chdir=$(ENV_DIR) validate
 
-test-unit:
-	terraform -chdir=modules/vpc init -backend=false -input=false -lockfile=readonly
-	terraform -chdir=modules/vpc test
-	terraform -chdir=modules/eks init -backend=false -input=false -lockfile=readonly
-	terraform -chdir=modules/eks test
-	terraform -chdir=environments/aws init -backend=false -input=false -lockfile=readonly
-	terraform -chdir=environments/aws test
-	terraform -chdir=bootstrap init -backend=false -input=false -lockfile=readonly
-	terraform -chdir=bootstrap test
+# Os mesmos diretórios raiz que o CI valida.
+validate-all:
+	@for dir in $(TF_ROOTS); do \
+		echo "== $$dir"; \
+		terraform -chdir="$$dir" init -backend=false -input=false -lockfile=readonly || exit 1; \
+		terraform -chdir="$$dir" validate || exit 1; \
+	done
 
-test: fmt-check lint validate test-unit
+test-unit:
+	@for dir in $(TF_TEST_DIRS); do \
+		echo "== $$dir"; \
+		terraform -chdir="$$dir" init -backend=false -input=false -lockfile=readonly || exit 1; \
+		terraform -chdir="$$dir" test || exit 1; \
+	done
+
+test: fmt-check lint validate-all test-unit

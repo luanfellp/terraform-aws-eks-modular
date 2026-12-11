@@ -47,12 +47,7 @@ jobs:
           trivyignores: '.trivyignore'
 
       - name: Terraform Init & Validate
-        run: |
-          for dir in environments/local environments/aws bootstrap; do
-            echo "== $dir"
-            terraform -chdir="$dir" init -backend=false -input=false -lockfile=readonly
-            terraform -chdir="$dir" validate
-          done
+        run: make validate-all
 
       - name: Terraform Module Tests
         run: make test-unit
