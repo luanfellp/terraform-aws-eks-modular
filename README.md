@@ -195,11 +195,12 @@ Para executar o laboratório local e toda a suíte de testes:
 
 - Terraform >= 1.11
 - Docker (com acesso ao daemon, ver abaixo)
-- kubectl (mesma versão minor do K3s, 1.31)
+- kubectl 1.30 a 1.32 (o K3s do lab é 1.31)
 - curl
 - GNU Make
 - TFLint
 - Trivy
+- ShellCheck
 
 Verifique:
 
