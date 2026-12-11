@@ -54,3 +54,55 @@ jobs:
 
       - name: Terraform Module Tests
         run: make test-unit
+
+  local-integration:
+    name: MiniStack / K3s HTTP smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TF_IN_AUTOMATION: "true"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd
+        with:
+          terraform_version: 1.11.4
+
+      - name: Install lab kubectl
+        working-directory: ${{ runner.temp }}
+        run: |
+          url=https://dl.k8s.io/release/v1.31.4/bin/linux/amd64/kubectl
+          curl -fsSLo kubectl "$url"
+          curl -fsSLo kubectl.sha256 "$url.sha256"
+          echo "$(cat kubectl.sha256)  kubectl" | sha256sum --check
+          sudo install -m 0755 kubectl /usr/local/bin/kubectl
+
+      - name: Start local AWS APIs
+        run: |
+          make up
+          timeout 90 bash -c 'until curl -sS --max-time 3 -o /dev/null http://127.0.0.1:4566; do sleep 2; done'
+
+      - name: Initialize Terraform
+        run: make init
+      - name: Provision local cluster
+        id: provision
+        run: make apply
+
+      - name: Deploy workload and verify HTTP 200
+        run: |
+          export KUBECONFIG_FILE="$RUNNER_TEMP/lab/kubeconfig"
+          timeout 90 bash -c 'until make kubeconfig; do sleep 3; done'
+          export KUBECONFIG="$KUBECONFIG_FILE"
+          timeout 120 bash -c 'until kubectl wait --for=condition=Ready node --all --timeout=10s; do sleep 2; done'
+          make deploy-app
+          kubectl -n demo port-forward svc/demo-service 18080:80 &
+          forward_pid=$!
+          trap 'kill "$forward_pid" 2>/dev/null || true' EXIT
+          status=$(curl --silent --show-error --retry 15 --retry-delay 1 --retry-connrefused --max-time 5 --output /dev/null --write-out '%{http_code}' http://127.0.0.1:18080/)
+          test "$status" = 200
+
+      - name: Destroy local resources
+        if: always() && steps.provision.outcome != 'skipped'
+        run: make destroy
+      - name: Remove MiniStack
+        if: always()
+        run: make down
