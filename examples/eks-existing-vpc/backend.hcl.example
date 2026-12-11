@@ -1,0 +1,6 @@
+# Copie para backend.hcl (ignorado pelo git) e preencha.
+# O bucket é criado pelo bootstrap/ e não tem o nome fixo aqui.
+bucket = "CHANGE-ME-eks-modular-tfstate"
+region = "us-east-1"
+# Preserve esta chave em instalações existentes. Use outra para um cluster independente.
+key = "eks-existing-vpc/dev/terraform.tfstate"

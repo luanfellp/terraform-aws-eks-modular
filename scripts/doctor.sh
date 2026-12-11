@@ -26,7 +26,7 @@ for tool in docker kubectl terraform curl; do
   if command -v "$tool" >/dev/null 2>&1; then
     ok "$tool encontrado"
   else
-    falta "$tool não encontrado" "instale conforme README > Pré-requisitos"
+    falta "$tool não encontrado" "instale conforme docs/laboratorio-local.md"
   fi
 done
 
@@ -46,7 +46,7 @@ if command -v terraform >/dev/null 2>&1; then
   elif version_at_least "$tf_version" "$TF_MIN"; then
     ok "terraform $tf_version (mínimo $TF_MIN)"
   else
-    falta "terraform $tf_version encontrado; o projeto exige $TF_MIN ou mais novo" "atualize o Terraform (README > Pré-requisitos)"
+    falta "terraform $tf_version encontrado; o projeto exige $TF_MIN ou mais novo" "atualize o Terraform (docs/laboratorio-local.md)"
   fi
 fi
 

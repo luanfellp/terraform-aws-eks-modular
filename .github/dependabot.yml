@@ -16,10 +16,11 @@ updates:
       - "/environments/local"
       - "/environments/aws"
       - "/bootstrap"
+      - "/examples/eks-existing-vpc"
     schedule:
       interval: "weekly"
     groups:
-      # Um PR só para o provider, para os cinco lockfiles não divergirem.
+      # Um PR só para o provider, para os lockfiles não divergirem.
       aws-provider:
         group-by: "dependency-name"
         patterns:

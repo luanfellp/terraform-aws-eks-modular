@@ -71,8 +71,8 @@ K8S_MANIFEST ?= k8s/app-demo.yaml
 K8S_NAMESPACE ?= demo
 
 # Fonte única dos comandos de qualidade; o CI chama os mesmos alvos.
-TF_ROOTS := environments/local environments/aws bootstrap
-TF_TEST_DIRS := modules/vpc modules/eks environments/aws bootstrap
+TF_ROOTS := environments/local environments/aws bootstrap examples/eks-existing-vpc
+TF_TEST_DIRS := modules/vpc modules/eks environments/aws bootstrap examples/eks-existing-vpc
 TRIVY_FLAGS := --severity HIGH,CRITICAL --exit-code 1 --ignorefile .trivyignore
 
 .PHONY: terraform-guard up down init plan apply destroy kubeconfig deploy-app status doctor tunnel fmt fmt-check lint validate validate-all test-unit test
@@ -147,7 +147,7 @@ kubeconfig:
 	@$(LAB_CHECK)
 	@$(KUBECONFIG_CHECK)
 	@set -eu; \
-	command -v kubectl >/dev/null 2>&1 || { echo "Erro: kubectl nao encontrado. Veja README > Pre-requisitos (instalacao com checksum)."; exit 1; }; \
+	command -v kubectl >/dev/null 2>&1 || { echo "Erro: kubectl nao encontrado. Veja docs/laboratorio-local.md (instalacao com checksum)."; exit 1; }; \
 	container="$(K3S_CONTAINER)"; \
 	if [ -z "$$container" ]; then \
 		container=$$(DOCKER="$(DOCKER)" bash scripts/k3s-container.sh "$(CLUSTER_NAME)" "$(AWS_REGION)") || exit 1; \
@@ -178,7 +178,7 @@ deploy-app:
 	@$(LAB_ONLY_CHECK)
 	@$(LAB_CHECK)
 	@$(KUBECONFIG_CHECK)
-	@command -v kubectl >/dev/null 2>&1 || { echo "Erro: kubectl nao encontrado. Veja README > Pre-requisitos."; exit 1; }
+	@command -v kubectl >/dev/null 2>&1 || { echo "Erro: kubectl nao encontrado. Veja docs/laboratorio-local.md."; exit 1; }
 	@test -f "$(KUBECONFIG_FILE)" || \
 		(echo "Erro: kubeconfig nao encontrado. Execute 'make kubeconfig' primeiro." && exit 1)
 	@test -f "$(K8S_MANIFEST)" || \
@@ -193,7 +193,7 @@ status:
 	@$(LAB_ONLY_CHECK)
 	@$(LAB_CHECK)
 	@$(KUBECONFIG_CHECK)
-	@command -v kubectl >/dev/null 2>&1 || { echo "Erro: kubectl nao encontrado. Veja README > Pre-requisitos."; exit 1; }
+	@command -v kubectl >/dev/null 2>&1 || { echo "Erro: kubectl nao encontrado. Veja docs/laboratorio-local.md."; exit 1; }
 	@test -f "$(KUBECONFIG_FILE)" || \
 		(echo "Erro: kubeconfig nao encontrado. Execute 'make kubeconfig' primeiro." && exit 1)
 	@echo "=== Kubernetes Nodes ==="
