@@ -35,6 +35,8 @@ jobs:
         run: shellcheck --version && shellcheck scripts/*.sh
 
       - name: Initialize TFLint
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: tflint --init
 
       - name: Run TFLint
