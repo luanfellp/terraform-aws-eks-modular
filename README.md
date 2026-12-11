@@ -107,8 +107,19 @@ A abordagem permite validar diferentes aspectos da infraestrutura:
 ```text
 .
 ├── .github/
-│   └── workflows/
-│       └── terraform-ci.yml
+│   ├── workflows/
+│   │   └── terraform-ci.yml
+│   └── dependabot.yml
+├── bootstrap/               # bucket do state da AWS, não aplicado por este repositório
+│   ├── tests/
+│   │   └── bootstrap.tftest.hcl
+│   ├── .terraform.lock.hcl
+│   ├── main.tf
+│   ├── outputs.tf
+│   ├── providers.tf
+│   ├── terraform.tfvars.example
+│   ├── variables.tf
+│   └── versions.tf
 ├── environments/
 │   ├── aws/                 # AWS real: backend S3, não aplicado por este repositório
 │   │   ├── tests/
@@ -173,6 +184,7 @@ A abordagem permite validar diferentes aspectos da infraestrutura:
 - GNU Make
 - TFLint
 - Trivy
+- ShellCheck
 - GitHub Actions
 
 ---
@@ -198,6 +210,7 @@ kubectl version --client
 make --version
 tflint --version
 trivy --version
+shellcheck --version
 ```
 
 Terraform 1.11 ou superior é exigido pelo backend S3 com lock nativo (`use_lockfile`) de `environments/aws`, e também roda os testes nativos com providers mockados. O CI fixa a versão 1.11.4.
@@ -527,6 +540,7 @@ make fmt
 make fmt-check
 make lint
 make validate
+make validate-all
 make test-unit
 make test
 ```
@@ -567,6 +581,8 @@ Exibe node, Deployment, Pods e Service do ambiente de demonstração.
 
 Diagnóstico somente leitura do ambiente: ferramentas, configuração do laboratório (`lab.tf`), dono do state do Terraform, Docker, MiniStack, container K3s e kubeconfig. Do state ele só consulta o dono dos arquivos, nunca o conteúdo.
 
+`kubeconfig`, `deploy-app`, `status`, `doctor` e `tunnel` só valem para `environments/local`; com outro `ENV_DIR` eles recusam rodar.
+
 `make tunnel`
 
 Abre o túnel SSH para a API do K3s, a partir da máquina que vai usar o `kubectl`. Exige `TUNNEL_HOST` (ver `local.mk.example`).
@@ -583,7 +599,7 @@ Verifica formatação sem modificar os arquivos.
 
 `make lint`
 
-Executa TFLint e Trivy.
+Executa TFLint, ShellCheck e Trivy, com a mesma severidade (`HIGH`/`CRITICAL`) e o mesmo `.trivyignore` do CI.
 
 `make validate`
 
@@ -593,9 +609,13 @@ Inicializa Terraform sem backend e executa:
 terraform validate
 ```
 
+`make validate-all`
+
+Roda `init -backend=false` e `validate` em `environments/local`, `environments/aws` e `bootstrap`, como o CI.
+
 `make test-unit`
 
-Executa os testes nativos dos módulos VPC e EKS utilizando providers AWS mockados.
+Executa os testes nativos dos módulos VPC e EKS, de `environments/aws` e de `bootstrap` utilizando providers AWS mockados.
 
 Esses testes validam a lógica dos módulos sem credenciais AWS e sem provisionar recursos reais.
 
@@ -605,10 +625,10 @@ Executa o conjunto completo de validações locais:
 
 - Terraform format check
 - TFLint
+- ShellCheck
 - Trivy
-- Terraform validate
-- testes nativos do módulo VPC
-- testes nativos do módulo EKS
+- Terraform validate nas três raízes
+- testes nativos de VPC, EKS, `environments/aws` e `bootstrap`
 
 ---
 
@@ -728,8 +748,10 @@ Success! 7 passed, 0 failed.
 ```text
 VPC: 7 passed
 EKS: 7 passed
+environments/aws: 4 passed
+bootstrap: 3 passed
 
-Total: 14 passed, 0 failed
+Total: 21 passed, 0 failed
 ```
 
 Essa camada de testes permite evoluir os módulos gradualmente e validar alterações de infraestrutura antes de qualquer provisionamento real.
@@ -752,27 +774,26 @@ A pipeline executa:
 terraform fmt -check -recursive
         |
         v
-tflint --init
+shellcheck scripts/*.sh
         |
         v
-tflint --recursive
+tflint --init && tflint --recursive
         |
         v
-trivy config .
+trivy config . (HIGH/CRITICAL, .trivyignore)
         |
         v
-terraform init -backend=false
+make validate-all
         |
-        v
-terraform validate
+        +--> local, aws, bootstrap
         |
         v
 make test-unit
         |
-        +--> terraform test - modules/vpc
-        |
-        +--> terraform test - modules/eks
+        +--> vpc, eks, aws, bootstrap
 ```
+
+As actions são fixadas por SHA, e o Dependabot propõe atualizações das actions e do provider.
 
 Os testes de módulos são executados através de:
 
@@ -892,7 +913,9 @@ Terraform configuration valid
 Terraform native tests:
   VPC: 7/7 passed
   EKS: 7/7 passed
-  Total: 14 passed, 0 failed
+  environments/aws: 4/4 passed
+  bootstrap: 3/3 passed
+  Total: 21 passed, 0 failed
 
 Infrastructure refresh:
   0 added
@@ -936,12 +959,16 @@ O projeto utiliza Trivy para análise estática de segurança da infraestrutura 
 trivy config .
 ```
 
-A única exceção `HIGH` registrada em `.trivyignore` é a criptografia de secrets do EKS com chave KMS própria.
+Há duas exceções `HIGH` registradas em `.trivyignore`, cada uma com sua justificativa:
+
+- `AWS-0039`: secrets do EKS sem chave KMS própria.
+- `AWS-0132`: bucket de state do `bootstrap/` com SSE-S3 em vez de chave KMS própria.
 
 Continuam abertos findings de severidade menor, que não bloqueiam o CI:
 
-- VPC Flow Logs
-- políticas adicionais de segurança do workload Kubernetes
+- `AWS-0178`: VPC Flow Logs.
+- `AWS-0089`: log de acesso do bucket de state.
+- `KSV-0020`, `KSV-0021` e `KSV-0125`: UID/GID e registro da imagem do workload de demonstração.
 
 ---
 
