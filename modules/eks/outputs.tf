@@ -20,3 +20,8 @@ output "node_group_configuration" {
     scaling        = aws_eks_node_group.main.scaling_config[0]
   }
 }
+
+output "cluster_subnet_ids" {
+  description = "IDs das subnets configuradas no control plane do cluster."
+  value       = aws_eks_cluster.main.vpc_config[0].subnet_ids
+}

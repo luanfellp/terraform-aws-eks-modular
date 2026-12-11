@@ -1,0 +1,7 @@
+# Preencha a conta e as subnets da sua VPC antes de executar o plano.
+allowed_account_ids = ["000000000000"]
+aws_region          = "us-east-1"
+cluster_name        = "eks-existing-dev"
+private_subnet_ids  = ["subnet-0123456789abcdef0", "subnet-0fedcba9876543210"]
+
+# Opcionais: environment, kubernetes_version e node_group.
