@@ -100,6 +100,15 @@ jobs:
           status=$(curl --silent --show-error --retry 15 --retry-delay 1 --retry-connrefused --max-time 5 --output /dev/null --write-out '%{http_code}' http://127.0.0.1:18080/)
           test "$status" = 200
 
+      - name: Inspect workload on failure
+        if: failure()
+        run: |
+          export KUBECONFIG="$RUNNER_TEMP/lab/kubeconfig"
+          if test -s "$KUBECONFIG"; then
+            kubectl -n demo get pods -o wide
+            kubectl -n demo get events --sort-by=.lastTimestamp
+          fi
+
       - name: Destroy local resources
         if: always() && steps.provision.outcome != 'skipped'
         run: make destroy
