@@ -30,6 +30,39 @@ for tool in docker kubectl terraform curl; do
   fi
 done
 
+# Versões mínimas: Terraform pelo backend S3 com lock nativo; kubectl até uma
+# versão minor de distância do K3s.
+TF_MIN=1.11
+K3S_MINOR=31
+
+version_at_least() {
+  [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -n1)" = "$2" ]
+}
+
+if command -v terraform >/dev/null 2>&1; then
+  tf_version="$(terraform version 2>/dev/null | sed -nE '1s/^Terraform v([0-9]+\.[0-9]+).*/\1/p')"
+  if [ -z "$tf_version" ]; then
+    aviso "não consegui ler a versão do terraform"
+  elif version_at_least "$tf_version" "$TF_MIN"; then
+    ok "terraform $tf_version (mínimo $TF_MIN)"
+  else
+    falta "terraform $tf_version encontrado; o projeto exige $TF_MIN ou mais novo" "atualize o Terraform (README > Pré-requisitos)"
+  fi
+fi
+
+if command -v kubectl >/dev/null 2>&1; then
+  kube_version="$(kubectl version --client 2>/dev/null | sed -nE 's/^Client Version: v([0-9]+\.[0-9]+).*/\1/p')"
+  kube_min="1.$((K3S_MINOR - 1))"
+  kube_max="1.$((K3S_MINOR + 1))"
+  if [ -z "$kube_version" ]; then
+    aviso "não consegui ler a versão do kubectl"
+  elif version_at_least "$kube_version" "$kube_min" && version_at_least "$kube_max" "$kube_version"; then
+    ok "kubectl $kube_version (compatível com o K3s 1.$K3S_MINOR)"
+  else
+    aviso "kubectl $kube_version fora da faixa suportada com o K3s 1.$K3S_MINOR ($kube_min a $kube_max)"
+  fi
+fi
+
 # 2. Configuração do laboratório (só lê o lab.tf; não depende de state nem de Docker)
 ENV_DIR="${ENV_DIR:-environments/local}"
 LAB_FILE="${LAB_FILE:-$ENV_DIR/lab.tf}"
