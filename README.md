@@ -5,13 +5,25 @@
 ![MiniStack](https://img.shields.io/badge/MiniStack-Local%20AWS%20Simulation-FF6C37)
 ![GitHub Actions](https://img.shields.io/badge/GitHub%20Actions-CI-2088FF?logo=github-actions&logoColor=white)
 
-Infraestrutura como Código (IaC) modular para provisionamento de uma VPC e um cluster Amazon EKS com Terraform.
+Os ambientes local e AWS usam os mesmos módulos Terraform de VPC e EKS. No laboratório, o MiniStack simula as APIs da AWS e o K3s executa uma aplicação NGINX. O CI verifica o código, provisiona o laboratório em um runner temporário e testa se o Service responde HTTP 200.
 
-O projeto também possui um ambiente de desenvolvimento local baseado em MiniStack, permitindo validar a infraestrutura e acessar um cluster Kubernetes compatível com o fluxo EKS sem provisionar recursos reais na AWS.
+O diretório `environments/aws` configura state remoto no S3 e API Kubernetes privada. O provisionamento em conta AWS ainda precisa de validação. Para operar esse cluster, o administrador precisa de uma máquina ou runner com acesso de rede ao endpoint privado e de uma identidade autorizada no cluster. O laboratório local pode ser executado sem credenciais AWS.
 
-Além da validação local com MiniStack, os módulos VPC e EKS possuem testes nativos do Terraform utilizando providers mockados, permitindo validar a lógica da infraestrutura sem credenciais AWS e sem criação de recursos reais.
+## Início rápido
 
-> Este repositório é um laboratório de infraestrutura e automação. Os módulos podem servir como base para ambientes AWS reais, mas produção exige decisões adicionais de rede, segurança, observabilidade, state remoto e operação.
+```bash
+make doctor      # checa ferramentas, Docker, MiniStack e kubeconfig
+make up          # sobe o MiniStack
+make init
+make apply       # cria VPC, NAT, EKS e o cluster K3s dentro do MiniStack
+make kubeconfig  # gera ~/.kube/ministack-local-k8s.yaml
+make deploy-app
+make status
+```
+
+Rode `make doctor` a qualquer momento: ele só lê o ambiente e diz o próximo passo para cada item pendente.
+
+Consulte os [pré-requisitos](#pré-requisitos) para preparar a máquina.
 
 ---
 
@@ -64,7 +76,7 @@ O ambiente atual possui:
 
 As subnets privadas saem para a internet por um único NAT Gateway, que gera custo por hora e por tráfego na AWS real.
 
-- `single_nat_gateway = false` cria um NAT Gateway por Availability Zone (mais resiliente, mais caro).
+- `single_nat_gateway = false` cria NATs por Availability Zone (mais resiliente, mais caro). Cada AZ com subnet privada precisa ter uma subnet pública para hospedar seu NAT.
 - `enable_nat_gateway = false` remove o NAT. Nesse caso, os nodes só entram no cluster se você fornecer outra saída, como VPC Endpoints, que o módulo não cria.
 
 ---
@@ -246,20 +258,6 @@ Invoke-WebRequest https://dl.k8s.io/release/v1.31.4/bin/windows/amd64/kubectl.ex
 Invoke-WebRequest https://dl.k8s.io/release/v1.31.4/bin/windows/amd64/kubectl.exe.sha256 -OutFile kubectl.exe.sha256
 (Get-FileHash kubectl.exe -Algorithm SHA256).Hash.ToLower() -eq (Get-Content kubectl.exe.sha256)
 ```
-
-### Início rápido
-
-```bash
-make doctor      # checa ferramentas, Docker, MiniStack e kubeconfig
-make up          # sobe o MiniStack
-make init
-make apply       # cria VPC, NAT, EKS e o cluster K3s dentro do MiniStack
-make kubeconfig  # gera ~/.kube/ministack-local-k8s.yaml
-make deploy-app
-make status
-```
-
-Rode `make doctor` a qualquer momento: ele só lê o ambiente e diz o próximo passo para cada item pendente.
 
 ---
 
@@ -694,21 +692,7 @@ O módulo VPC possui testes para:
 - mais subnets do que Availability Zones
 - tags das subnets com o nome do cluster
 
-Resultado atual:
 
-```text
-tests/vpc.tftest.hcl... in progress
-  run "creates_default_vpc_topology"... pass
-  run "supports_custom_three_az_topology"... pass
-  run "creates_single_nat_gateway_by_default"... pass
-  run "creates_one_nat_gateway_per_az"... pass
-  run "allows_disabling_nat_gateway"... pass
-  run "wraps_availability_zones_when_there_are_more_subnets"... pass
-  run "tags_subnets_with_the_cluster_name"... pass
-tests/vpc.tftest.hcl... pass
-
-Success! 7 passed, 0 failed.
-```
 
 ### Testes do módulo EKS
 
@@ -728,32 +712,7 @@ O módulo EKS possui testes para:
 - endpoint público restrito e rejeição de acesso irrestrito
 - rejeição de escala inválida e de nome de cluster longo demais
 
-Resultado atual:
 
-```text
-tests/eks.tftest.hcl... in progress
-  run "creates_default_eks_topology"... pass
-  run "supports_custom_node_group_configuration"... pass
-  run "supports_restricted_public_endpoint"... pass
-  run "rejects_unrestricted_public_endpoint"... pass
-  run "rejects_invalid_node_group_scaling"... pass
-  run "attaches_required_managed_policies"... pass
-  run "rejects_cluster_name_too_long_for_iam_roles"... pass
-tests/eks.tftest.hcl... pass
-
-Success! 7 passed, 0 failed.
-```
-
-### Resultado consolidado
-
-```text
-VPC: 7 passed
-EKS: 7 passed
-environments/aws: 4 passed
-bootstrap: 3 passed
-
-Total: 21 passed, 0 failed
-```
 
 Essa camada de testes permite evoluir os módulos gradualmente e validar alterações de infraestrutura antes de qualquer provisionamento real.
 
@@ -904,7 +863,7 @@ O módulo rejeita `0.0.0.0/0` e `::/0` no endpoint público. Os cinco tipos de l
 
 ---
 
-## Validação realizada
+## Registro da validação local anterior
 
 O ambiente foi validado com:
 

@@ -12,6 +12,16 @@ resource "aws_vpc" "main" {
   enable_dns_hostnames = true
   enable_dns_support   = true
 
+  lifecycle {
+    precondition {
+      condition = (
+        !var.enable_nat_gateway || var.single_nat_gateway ||
+        length(var.public_subnets) >= min(length(var.private_subnets), length(var.availability_zones))
+      )
+      error_message = "No modo NAT por AZ, forneça uma subnet pública em cada AZ ocupada por subnets privadas."
+    }
+  }
+
   tags = {
     Name        = "${var.environment}-vpc"
     Environment = var.environment
