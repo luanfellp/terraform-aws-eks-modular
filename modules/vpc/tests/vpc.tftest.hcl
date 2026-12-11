@@ -154,3 +154,15 @@ run "tags_subnets_with_the_cluster_name" {
     error_message = "Subnet tags should use the configured cluster name."
   }
 }
+
+run "rejects_private_az_without_local_nat" {
+  command = plan
+
+  variables {
+    availability_zones = ["us-east-1a", "us-east-1b", "us-east-1c"]
+    private_subnets    = ["10.0.10.0/24", "10.0.20.0/24", "10.0.30.0/24"]
+    single_nat_gateway = false
+  }
+
+  expect_failures = [aws_vpc.main]
+}
