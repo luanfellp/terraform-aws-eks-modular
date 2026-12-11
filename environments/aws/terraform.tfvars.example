@@ -2,3 +2,20 @@
 # allowed_account_ids: o ID da conta AWS onde o ambiente será criado.
 allowed_account_ids = ["000000000000"]
 environment         = "dev"
+
+cluster_name       = "eks-modular-dev"
+aws_region         = "us-east-1"
+kubernetes_version = null # Para fixar, informe uma versão minor disponível na região.
+
+cidr_block         = "10.10.0.0/16"
+availability_zones = null # Deriva as AZs a e b da região. Também aceita lista explícita.
+public_subnets     = ["10.10.1.0/24", "10.10.2.0/24"]
+private_subnets    = ["10.10.10.0/24", "10.10.20.0/24"]
+nat_mode           = "single" # per_az para saída por AZ. none requer outra saída para os nós.
+
+node_group = {
+  instance_types = ["t3.medium"]
+  min            = 1
+  desired        = 2
+  max            = 3
+}
