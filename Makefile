@@ -131,10 +131,14 @@ plan: terraform-guard
 apply: terraform-guard
 	terraform -chdir=$(ENV_DIR) apply $(AUTO_APPROVE)
 
+export CONFIRM
 destroy: terraform-guard
-	@if [ -z "$(IS_LOCAL_ENV)" ] && { [ -z "$(CLUSTER_NAME)" ] || [ "$(CONFIRM)" != "$(CLUSTER_NAME)" ]; }; then \
-		echo "Erro: destroy fora de environments/local exige CONFIRM=$(CLUSTER_NAME) (nome do cluster em $(LAB_FILE))."; \
-		exit 1; \
+	@if [ -z "$(IS_LOCAL_ENV)" ]; then \
+		cluster=$$(terraform -chdir="$(ENV_DIR)" output -raw eks_cluster_name) || exit 1; \
+		if ! printf '%s\n' "$$cluster" | grep -Eqx '[0-9A-Za-z][0-9A-Za-z_-]{0,44}' || [ "$$CONFIRM" != "$$cluster" ]; then \
+			echo "Erro: informe CONFIRM com o nome do cluster registrado no state (output eks_cluster_name)."; \
+			exit 1; \
+		fi; \
 	fi
 	terraform -chdir=$(ENV_DIR) destroy $(AUTO_APPROVE)
 

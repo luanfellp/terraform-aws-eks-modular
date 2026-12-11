@@ -138,7 +138,7 @@ A abordagem permite validar diferentes aspectos da infraestrutura:
 │   │   │   └── aws.tftest.hcl
 │   │   ├── .terraform.lock.hcl
 │   │   ├── backend.tf
-│   │   ├── lab.tf
+│   │   ├── terraform.tfvars.example
 │   │   ├── main.tf
 │   │   ├── outputs.tf
 │   │   ├── providers.tf
@@ -958,14 +958,16 @@ O repositório tem o código de um ambiente AWS real, mas **nada foi aplicado em
    cp environments/aws/backend.hcl.example environments/aws/backend.hcl
    cp environments/aws/terraform.tfvars.example environments/aws/terraform.tfvars
    ```
-   Em `backend.hcl`, troque `bucket` pelo valor de `tfstate_bucket` (saída do bootstrap). Em `terraform.tfvars`, ponha o ID da conta em `allowed_account_ids`.
+   Em `backend.hcl`, informe o bucket do bootstrap e a região desse bucket. Para criar clusters independentes no mesmo bucket, atribua uma `key` diferente a cada state antes de inicializar o backend. Um novo perfil aplicado ao mesmo state pode substituir recursos existentes.
+
+   Edite apenas `terraform.tfvars` para adaptar o cluster. O exemplo traz conta, nome, região, versão do Kubernetes, CIDR da VPC, AZs, subnets, NAT e escala do node group. Para usar três AZs com saída independente, informe as três AZs, um CIDR público e um privado para cada uma e `nat_mode = "per_az"`. Os CIDRs devem pertencer à VPC e as AZs à região escolhida. O perfil padrão usa duas AZs, um NAT e dois workers `t3.medium`.
 4. Planeje e aplique, sempre com confirmação interativa:
    ```bash
    make init ENV_DIR=environments/aws
    make plan ENV_DIR=environments/aws
    make apply ENV_DIR=environments/aws
    ```
-   Em `environments/aws`, `apply` nunca usa `-auto-approve`. `destroy` exige `CONFIRM=<cluster_name>`, o nome em `environments/aws/lab.tf`:
+   Em `environments/aws`, `apply` nunca usa `-auto-approve`. `destroy` exige `CONFIRM=<cluster_name>`, o nome do cluster registrado no state. Consulte-o com `terraform -chdir=environments/aws output -raw eks_cluster_name`:
    ```bash
    make destroy ENV_DIR=environments/aws CONFIRM=eks-modular-dev
    ```

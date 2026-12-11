@@ -12,3 +12,11 @@ output "cluster_arn" {
   description = "ARN do cluster EKS"
   value       = aws_eks_cluster.main.arn
 }
+
+output "node_group_configuration" {
+  description = "Tipos de instância e escala configurados no Managed Node Group."
+  value = {
+    instance_types = aws_eks_node_group.main.instance_types
+    scaling        = aws_eks_node_group.main.scaling_config[0]
+  }
+}

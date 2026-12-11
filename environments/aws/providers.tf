@@ -1,5 +1,5 @@
 provider "aws" {
-  region = local.aws_region
+  region = var.aws_region
 
   # Impede aplicar numa conta diferente da esperada.
   allowed_account_ids = var.allowed_account_ids
