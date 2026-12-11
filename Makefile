@@ -115,6 +115,8 @@ terraform-guard:
 # -auto-approve só no ambiente local (emulado). Em qualquer outro ambiente o
 # Terraform pede confirmação, e o destroy exige CONFIRM=<cluster_name>.
 IS_LOCAL_ENV := $(filter environments/local,$(patsubst %/,%,$(ENV_DIR)))
+# Primeira linha dos alvos que só fazem sentido no lab (K3s do MiniStack).
+LAB_ONLY_CHECK = [ -n "$(IS_LOCAL_ENV)" ] || { echo "Erro: 'make $@' só vale para environments/local (ENV_DIR=$(ENV_DIR))."; exit 1; }
 AUTO_APPROVE := $(if $(IS_LOCAL_ENV),-auto-approve)
 
 # backend.hcl (ignorado pelo git) traz o bucket do state de cada ambiente AWS.
@@ -137,6 +139,7 @@ destroy: terraform-guard
 	terraform -chdir=$(ENV_DIR) destroy $(AUTO_APPROVE)
 
 kubeconfig:
+	@$(LAB_ONLY_CHECK)
 	@$(LAB_CHECK)
 	@$(KUBECONFIG_CHECK)
 	@set -eu; \
@@ -168,6 +171,7 @@ kubeconfig:
 	echo "API Server: https://127.0.0.1:$$port"
 
 deploy-app:
+	@$(LAB_ONLY_CHECK)
 	@$(LAB_CHECK)
 	@$(KUBECONFIG_CHECK)
 	@command -v kubectl >/dev/null 2>&1 || { echo "Erro: kubectl nao encontrado. Veja README > Pre-requisitos."; exit 1; }
@@ -182,6 +186,7 @@ deploy-app:
 		--timeout=120s
 
 status:
+	@$(LAB_ONLY_CHECK)
 	@$(LAB_CHECK)
 	@$(KUBECONFIG_CHECK)
 	@command -v kubectl >/dev/null 2>&1 || { echo "Erro: kubectl nao encontrado. Veja README > Pre-requisitos."; exit 1; }
@@ -196,6 +201,7 @@ status:
 		--namespace "$(K8S_NAMESPACE)"
 
 doctor:
+	@$(LAB_ONLY_CHECK)
 	@env DOCKER="$(DOCKER)" MINISTACK_NAME="$(MINISTACK_NAME)" MINISTACK_IMAGE="$(MINISTACK_IMAGE)" \
 		MINISTACK_PORT="$(MINISTACK_PORT)" AWS_REGION="$(AWS_REGION)" CLUSTER_NAME="$(CLUSTER_NAME)" \
 		AWS_REGION_ORIGIN="$(origin AWS_REGION)" CLUSTER_NAME_ORIGIN="$(origin CLUSTER_NAME)" LAB_FILE="$(LAB_FILE)" \
@@ -203,6 +209,7 @@ doctor:
 		bash scripts/doctor.sh
 
 tunnel:
+	@$(LAB_ONLY_CHECK)
 	@test -n "$(TUNNEL_HOST)" || { echo "Defina TUNNEL_HOST (ex.: make tunnel TUNNEL_HOST=meu-servidor) ou crie local.mk a partir de local.mk.example."; exit 1; }
 	ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 \
 		-p $(TUNNEL_SSH_PORT) \
