@@ -1,0 +1,26 @@
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      actions:
+        patterns:
+          - "*"
+
+  - package-ecosystem: "terraform"
+    directories:
+      - "/modules/vpc"
+      - "/modules/eks"
+      - "/environments/local"
+      - "/environments/aws"
+      - "/bootstrap"
+    schedule:
+      interval: "weekly"
+    groups:
+      # Um PR só para o provider, para os cinco lockfiles não divergirem.
+      aws-provider:
+        group-by: "dependency-name"
+        patterns:
+          - "hashicorp/aws"
